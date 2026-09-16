@@ -1,0 +1,50 @@
+<?php
+
+use App\Http\Middleware\ShopifyFrameHeaders;
+use App\Http\Middleware\VerifyShopifySessionToken;
+use App\Http\Middleware\VerifyShopifyWebhook;
+use App\Services\Shopify\Exceptions\ShopifyReauthRequired;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+
+return Application::configure(basePath: dirname(__DIR__))
+    ->withRouting(
+        web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/api.php',
+        commands: __DIR__.'/../routes/console.php',
+        health: '/up',
+        then: function () {
+            // Shopify webhooks: stateless, verified by HMAC.
+            Route::middleware(['api', 'shopify.webhook'])
+                ->prefix('webhooks')
+                ->group(base_path('routes/webhooks.php'));
+
+            // Embedded app shell: no session/cookies (runs in Shopify admin's iframe).
+            Route::middleware('shopify.frame')
+                ->group(base_path('routes/embedded.php'));
+        },
+    )
+    ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->alias([
+            'shopify.session' => VerifyShopifySessionToken::class,
+            'shopify.webhook' => VerifyShopifyWebhook::class,
+            'shopify.frame' => ShopifyFrameHeaders::class,
+        ]);
+    })
+    ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->shouldRenderJsonWhen(
+            fn (Request $request) => $request->is('api/*', 'webhooks/*') || $request->expectsJson(),
+        );
+
+        // Expected when a token is revoked; App Bridge retries with a fresh session token.
+        $exceptions->dontReport(ShopifyReauthRequired::class);
+
+        $exceptions->render(function (ShopifyReauthRequired $e, Request $request) {
+            if ($request->is('api/*')) {
+                return VerifyShopifySessionToken::unauthorized('Shopify authorization expired.');
+            }
+        });
+    })->create();

@@ -1,0 +1,120 @@
+<?php
+
+namespace App\Models;
+
+use App\Services\Shopify\AccessToken;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
+
+/**
+ * @property int $id
+ * @property string $domain
+ * @property string|null $access_token
+ * @property Carbon|null $access_token_expires_at
+ * @property string|null $refresh_token
+ * @property Carbon|null $refresh_token_expires_at
+ * @property string|null $scopes
+ * @property Carbon|null $installed_at
+ * @property Carbon|null $uninstalled_at
+ */
+class Shop extends Model
+{
+    protected $fillable = [
+        'domain',
+        'access_token',
+        'access_token_expires_at',
+        'refresh_token',
+        'refresh_token_expires_at',
+        'scopes',
+        'installed_at',
+        'uninstalled_at',
+    ];
+
+    protected $hidden = [
+        'access_token',
+        'refresh_token',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            // Encrypted at rest with APP_KEY (Shopify App Store requirement).
+            'access_token' => 'encrypted',
+            'refresh_token' => 'encrypted',
+            'access_token_expires_at' => 'datetime',
+            'refresh_token_expires_at' => 'datetime',
+            'installed_at' => 'datetime',
+            'uninstalled_at' => 'datetime',
+        ];
+    }
+
+    public function isInstalled(): bool
+    {
+        return $this->access_token !== null && $this->uninstalled_at === null;
+    }
+
+    /** True when the access token is missing or (about to be) expired. */
+    public function accessTokenNeedsRefresh(): bool
+    {
+        if ($this->access_token === null) {
+            return true;
+        }
+
+        if ($this->access_token_expires_at === null) {
+            return false; // non-expiring token
+        }
+
+        return $this->access_token_expires_at
+            ->lte(now()->addSeconds((int) config('shopify.refresh_margin', 60)));
+    }
+
+    public function canRefresh(): bool
+    {
+        return $this->refresh_token !== null
+            && ($this->refresh_token_expires_at === null || $this->refresh_token_expires_at->isFuture());
+    }
+
+    /**
+     * Can we call the Admin API for this shop without a fresh session token?
+     * Either the access token is still valid, or we can refresh it.
+     */
+    public function hasUsableToken(): bool
+    {
+        return $this->isInstalled()
+            && (! $this->accessTokenNeedsRefresh() || $this->canRefresh());
+    }
+
+    public function applyAccessToken(AccessToken $token): void
+    {
+        $this->fill([
+            'access_token' => $token->accessToken,
+            'access_token_expires_at' => $token->expiresAt,
+            // Shopify rotates the refresh token; keep the old one if none came back.
+            'refresh_token' => $token->refreshToken ?? $this->refresh_token,
+            'refresh_token_expires_at' => $token->refreshToken !== null
+                ? $token->refreshTokenExpiresAt
+                : $this->refresh_token_expires_at,
+            'scopes' => $token->scope ?? $this->scopes,
+        ]);
+    }
+
+    /**
+     * Drop the tokens but keep the shop installed; the next session token
+     * will run token exchange again.
+     */
+    public function forgetTokens(): void
+    {
+        $this->forceFill([
+            'access_token' => null,
+            'access_token_expires_at' => null,
+            'refresh_token' => null,
+            'refresh_token_expires_at' => null,
+        ])->save();
+    }
+
+    public function markUninstalled(): void
+    {
+        $this->uninstalled_at = now();
+        $this->forgetTokens();
+    }
+}
