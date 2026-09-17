@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Campaign;
+use App\Models\ScheduledSend;
 use App\Services\Commerce\SegmentMembers;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -40,40 +41,71 @@ class EnqueueCampaignSends implements ShouldQueue
 
     public function handle(): void
     {
-        $campaign = $this->campaign->loadMissing('shop');
-        $shop = $campaign->shop;
+        // Reload — the merchant may have cancelled between dispatch and now.
+        $campaign = $this->campaign->fresh();
+        if ($campaign === null || $campaign->status === 'cancelled') {
+            return;
+        }
+
+        $shop = $campaign->loadMissing('shop')->shop;
 
         // Resolve the target segment explicitly (never lazy-load through the model).
         $segment = $campaign->segment_id !== null
             ? $shop->segments()->find($campaign->segment_id)
             : null;
 
-        $runAt = $this->runAt;
-        $expiresAt = $runAt->copy()->addHours((int) config('whatsapp.send_ttl_hours', 24));
+        $runAt = $this->runAt->toDateTimeString();
+        $expiresAt = $this->runAt->copy()->addHours((int) config('whatsapp.send_ttl_hours', 24))->toDateTimeString();
 
         app(SegmentMembers::class)->query($shop, $segment)
             ->select(['id', 'wa_id', 'name', 'phone'])
-            ->chunkById(self::CHUNK, function ($contacts) use ($shop, $campaign, $runAt, $expiresAt): void {
-                foreach ($contacts as $contact) {
-                    $shop->scheduledSends()->firstOrCreate(
-                        ['dedupe_key' => "campaign:{$campaign->id}:{$contact->id}"],
-                        [
-                            'kind' => 'campaign_send',
-                            'is_marketing' => true,
-                            'campaign_id' => $campaign->id,
-                            'contact_id' => $contact->id,
-                            'wa_id' => $contact->wa_id,
-                            'contact_name' => $contact->name,
-                            'phone' => $contact->phone,
-                            'template_name' => $campaign->template_name,
-                            'language' => $this->language,
-                            'variables' => [],
-                            'run_at' => $runAt,
-                            'expires_at' => $expiresAt,
-                            'status' => 'pending',
-                        ],
-                    );
+            ->chunkById(self::CHUNK, function ($contacts) use ($shop, $campaign, $runAt, $expiresAt): bool {
+                // Stop mid-fan-out if the campaign was cancelled since we started.
+                if (Campaign::whereKey($campaign->id)->value('status') === 'cancelled') {
+                    return false;
                 }
+
+                $now = now()->toDateTimeString();
+                $rows = [];
+                foreach ($contacts as $contact) {
+                    $rows[] = [
+                        'shop_id' => $shop->id,
+                        'kind' => 'campaign_send',
+                        'is_marketing' => 1,
+                        'campaign_id' => $campaign->id,
+                        'contact_id' => $contact->id,
+                        'wa_id' => $contact->wa_id,
+                        'contact_name' => $contact->name,
+                        'phone' => $contact->phone,
+                        'template_name' => $campaign->template_name,
+                        'language' => $this->language,
+                        'variables' => json_encode([]),
+                        'run_at' => $runAt,
+                        'expires_at' => $expiresAt,
+                        'status' => 'pending',
+                        'attempts' => 0,
+                        'dedupe_key' => "campaign:{$campaign->id}:{$contact->id}",
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
+                }
+
+                // One insert per chunk; the (shop_id, dedupe_key) unique blocks
+                // duplicates, so a retried job never double-enqueues.
+                ScheduledSend::insertOrIgnore($rows);
+
+                return true;
             });
+
+        // Empty segment → no rows, so the worker's "no pending left → sent" never
+        // fires and the campaign would hang in sending. Finish it here.
+        $hasPending = $shop->scheduledSends()
+            ->where('campaign_id', $campaign->id)
+            ->where('status', 'pending')
+            ->exists();
+
+        if (! $hasPending && Campaign::whereKey($campaign->id)->value('status') !== 'cancelled') {
+            Campaign::whereKey($campaign->id)->update(['status' => 'sent', 'sent_at' => now()]);
+        }
     }
 }

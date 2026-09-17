@@ -35,6 +35,7 @@ class ScheduledSend extends Model
         'attempts',
         'claimed_at',
         'last_error',
+        'error_code',
         'dedupe_key',
     ];
 

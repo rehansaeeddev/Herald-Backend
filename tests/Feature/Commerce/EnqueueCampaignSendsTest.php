@@ -36,4 +36,18 @@ class EnqueueCampaignSendsTest extends TestCase
         (new EnqueueCampaignSends($campaign, $runAt, 'en_US'))->handle();
         $this->assertSame(3, $shop->scheduledSends()->where('campaign_id', $campaign->id)->count());
     }
+
+    public function test_a_cancelled_campaign_enqueues_nothing(): void
+    {
+        Http::preventStrayRequests();
+
+        $shop = Shop::factory()->create();
+        Contact::factory()->subscribed()->count(3)->create(['shop_id' => $shop->id]);
+        // Cancelled between dispatch and run — the job must not create rows.
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id, 'status' => 'cancelled', 'template_name' => 'seasonal_sale']);
+
+        (new EnqueueCampaignSends($campaign, now(), 'en_US'))->handle();
+
+        $this->assertSame(0, $shop->scheduledSends()->where('campaign_id', $campaign->id)->count());
+    }
 }

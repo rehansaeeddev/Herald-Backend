@@ -35,11 +35,15 @@ class CampaignControllerTest extends TestCase
         return $this->withToken($this->sessionToken())->json($method, "/api/herald/{$uri}", $body);
     }
 
+    /** An approved template with NO variables/media — sendable by a campaign. */
     private function approvedTemplate(Shop $shop, string $name = 'seasonal_sale', string $language = 'en_US'): void
     {
+        $body = 'Big sale this weekend — come visit us!';
         Template::factory()->create([
             'shop_id' => $shop->id, 'name' => $name, 'language' => $language,
             'category' => 'marketing', 'status' => TemplateStatus::Approved,
+            'body' => $body,
+            'components' => [['type' => 'BODY', 'text' => $body]],
         ]);
     }
 
@@ -79,19 +83,20 @@ class CampaignControllerTest extends TestCase
             ->assertStatus(422);
     }
 
-    public function test_lists_campaigns_with_computed_counters(): void
+    public function test_list_is_light_and_omits_per_row_counters(): void
     {
         $shop = $this->installedShop();
         $this->subscriber($shop);
-        $this->subscriber($shop);
-        Campaign::factory()->create(['shop_id' => $shop->id, 'name' => 'Newer', 'sent_count' => 999]);
+        Campaign::factory()->create(['shop_id' => $shop->id, 'name' => 'Newer']);
 
+        // The list skips the live segment count + stats per row (item 33b) — those
+        // are on show() only — so those keys are absent here.
         $this->req('get', 'campaigns')
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            // Stored sent_count is ignored; it's computed from linked messages (none → 0).
-            ->assertJsonPath('data.0.sent_count', 0)
-            ->assertJsonPath('data.0.recipient_count', 2);
+            ->assertJsonPath('data.0.name', 'Newer')
+            ->assertJsonMissingPath('data.0.recipient_count')
+            ->assertJsonMissingPath('data.0.sent_count');
     }
 
     public function test_show_is_shop_scoped(): void
@@ -142,7 +147,7 @@ class CampaignControllerTest extends TestCase
         $this->assertNotNull($campaign->fresh()->sent_at);
     }
 
-    public function test_send_is_idempotent_on_redispatch(): void
+    public function test_send_cannot_be_run_twice(): void
     {
         Http::preventStrayRequests();
         $shop = $this->installedShop();
@@ -151,9 +156,12 @@ class CampaignControllerTest extends TestCase
         $campaign = Campaign::factory()->create(['shop_id' => $shop->id, 'template_name' => 'seasonal_sale']);
 
         $this->req('post', "campaigns/{$campaign->id}/send")->assertOk();
-        $this->req('post', "campaigns/{$campaign->id}/send")->assertOk();
+        // Already sending — the state guard rejects a second send (item 33b).
+        $this->req('post', "campaigns/{$campaign->id}/send")
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'campaign_not_draft');
 
-        // Re-running the fan-out never double-enqueues a recipient.
+        // And no recipient was ever double-enqueued (job-level dedupe covers re-runs).
         $this->assertSame(1, ScheduledSend::where('campaign_id', $campaign->id)->count());
     }
 
@@ -281,16 +289,26 @@ class CampaignControllerTest extends TestCase
         $this->assertDatabaseMissing('campaigns', ['id' => $campaign->id]);
     }
 
-    public function test_will_not_delete_a_non_draft(): void
+    public function test_will_not_delete_a_scheduled_campaign(): void
     {
         $shop = $this->installedShop();
         $campaign = Campaign::factory()->scheduled()->create(['shop_id' => $shop->id]);
 
         $this->req('delete', "campaigns/{$campaign->id}")
             ->assertStatus(422)
-            ->assertJsonPath('code', 'not_a_draft');
+            ->assertJsonPath('code', 'campaign_not_deletable');
 
         $this->assertDatabaseHas('campaigns', ['id' => $campaign->id]);
+    }
+
+    public function test_deletes_a_cancelled_campaign(): void
+    {
+        $shop = $this->installedShop();
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id, 'status' => 'cancelled']);
+
+        $this->req('delete', "campaigns/{$campaign->id}")->assertNoContent();
+
+        $this->assertDatabaseMissing('campaigns', ['id' => $campaign->id]);
     }
 
     // ---- counters ------------------------------------------------------------
@@ -324,6 +342,97 @@ class CampaignControllerTest extends TestCase
             ->assertJsonPath('sent_count', 2)      // read + sent
             ->assertJsonPath('delivered_count', 1) // read
             ->assertJsonPath('replied_count', 1);  // conv1 replied after our message
+    }
+
+    // ---- state guards / variables / language (item 33b) ----------------------
+
+    public function test_send_rejects_a_campaign_that_is_no_longer_draftable(): void
+    {
+        $shop = $this->installedShop();
+        $this->approvedTemplate($shop);
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id, 'status' => 'sent', 'template_name' => 'seasonal_sale']);
+
+        $this->req('post', "campaigns/{$campaign->id}/send")
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'campaign_not_draft');
+    }
+
+    public function test_send_blocks_a_template_that_needs_variables(): void
+    {
+        $shop = $this->installedShop();
+        $this->subscriber($shop);
+        $body = 'Hi {{first_name}}, your code is {{code}}';
+        Template::factory()->create([
+            'shop_id' => $shop->id, 'name' => 'with_vars', 'language' => 'en_US',
+            'category' => 'marketing', 'status' => TemplateStatus::Approved,
+            'body' => $body, 'components' => [['type' => 'BODY', 'text' => $body]],
+        ]);
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id, 'template_name' => 'with_vars']);
+
+        $this->req('post', "campaigns/{$campaign->id}/send")
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'template_needs_variables');
+
+        $this->assertSame('draft', $campaign->fresh()->status);
+        $this->assertSame(0, ScheduledSend::where('campaign_id', $campaign->id)->count());
+    }
+
+    public function test_reschedule_moves_pending_rows_without_reenqueue(): void
+    {
+        Queue::fake();
+        $shop = $this->installedShop();
+        $this->approvedTemplate($shop);
+        $campaign = Campaign::factory()->scheduled()->create(['shop_id' => $shop->id, 'template_name' => 'seasonal_sale']);
+        $row = ScheduledSend::factory()->create([
+            'shop_id' => $shop->id, 'campaign_id' => $campaign->id, 'status' => 'pending',
+            'run_at' => now()->addDay(), 'dedupe_key' => "campaign:{$campaign->id}:1",
+        ]);
+
+        $newTime = now()->addDays(5)->startOfSecond();
+        $this->req('post', "campaigns/{$campaign->id}/schedule", ['scheduled_at' => $newTime->toIso8601String()])
+            ->assertOk()
+            ->assertJsonPath('status', 'scheduled');
+
+        $this->assertSame($newTime->toDateTimeString(), $row->fresh()->run_at->toDateTimeString());
+        Queue::assertNotPushed(EnqueueCampaignSends::class); // moved in place, not re-enqueued
+    }
+
+    public function test_send_now_on_a_scheduled_campaign_brings_rows_forward(): void
+    {
+        Queue::fake();
+        $shop = $this->installedShop();
+        $this->approvedTemplate($shop);
+        $campaign = Campaign::factory()->scheduled()->create(['shop_id' => $shop->id, 'template_name' => 'seasonal_sale']);
+        $row = ScheduledSend::factory()->create([
+            'shop_id' => $shop->id, 'campaign_id' => $campaign->id, 'status' => 'pending',
+            'run_at' => now()->addDays(3), 'dedupe_key' => "campaign:{$campaign->id}:1",
+        ]);
+
+        $this->req('post', "campaigns/{$campaign->id}/send")
+            ->assertOk()
+            ->assertJsonPath('status', 'sending');
+
+        $this->assertTrue($row->fresh()->run_at->lessThanOrEqualTo(now()));
+        Queue::assertNotPushed(EnqueueCampaignSends::class);
+    }
+
+    public function test_language_is_saved_on_create_and_used_on_send(): void
+    {
+        Http::preventStrayRequests();
+        $shop = $this->installedShop();
+        $this->approvedTemplate($shop, 'seasonal_sale', 'es_ES');
+        $this->subscriber($shop);
+
+        $id = $this->req('post', 'campaigns', ['name' => 'Hola', 'template_name' => 'seasonal_sale', 'language' => 'es_ES'])
+            ->assertCreated()
+            ->assertJsonPath('template_language', 'es_ES')
+            ->json('id');
+
+        $this->req('post', "campaigns/{$id}/send")
+            ->assertOk()
+            ->assertJsonPath('template_language', 'es_ES');
+
+        $this->assertSame('es_ES', ScheduledSend::where('campaign_id', $id)->firstOrFail()->language);
     }
 
     /** A campaign_send whose worker run already produced a message. */

@@ -16,6 +16,7 @@ class Campaign extends Model
         'status',
         'segment_id',
         'template_name',
+        'template_language',
         'scheduled_at',
         'sent_at',
         'sent_count',

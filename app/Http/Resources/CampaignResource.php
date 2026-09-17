@@ -12,9 +12,10 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class CampaignResource extends JsonResource
 {
     /**
-     * The counters (sent/delivered/replied) and recipient_count are computed by
-     * the controller and stamped onto the model before it reaches this resource,
-     * so what's surfaced is always live — never the stored columns, which drift.
+     * The counters (sent/delivered/replied) and recipient_count are computed live
+     * by the controller — never the stored columns, which drift — and stamped onto
+     * the model before it reaches this resource. They're only present when computed
+     * (show / single-campaign responses), not on the list, which skips them.
      *
      * @return array<string, mixed>
      */
@@ -26,14 +27,17 @@ class CampaignResource extends JsonResource
             'status' => $this->status,
             'segment_id' => $this->segment_id,
             'template_name' => $this->template_name,
+            'template_language' => $this->template_language,
             'scheduled_at' => $this->scheduled_at?->toIso8601String(),
             'sent_at' => $this->sent_at?->toIso8601String(),
-            'recipient_count' => (int) ($this->recipient_count ?? 0),
-            'sent_count' => (int) $this->sent_count,
-            'delivered_count' => (int) $this->delivered_count,
-            'replied_count' => (int) $this->replied_count,
             'revenue_cents' => (int) $this->revenue_cents,
             'updated_at' => $this->updated_at?->toIso8601String(),
+            $this->mergeWhen($this->resource->getAttribute('stats_computed') === true, [
+                'recipient_count' => (int) $this->recipient_count,
+                'sent_count' => (int) $this->sent_count,
+                'delivered_count' => (int) $this->delivered_count,
+                'replied_count' => (int) $this->replied_count,
+            ]),
         ];
     }
 }

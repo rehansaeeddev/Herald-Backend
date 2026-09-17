@@ -3,6 +3,7 @@
 namespace Tests\Feature\Commerce;
 
 use App\Enums\TemplateStatus;
+use App\Models\Campaign;
 use App\Models\Checkout;
 use App\Models\Contact;
 use App\Models\ScheduledSend;
@@ -210,10 +211,11 @@ class SendQueueTest extends TestCase
         Carbon::setTestNow();
     }
 
-    public function test_retries_with_backoff_on_a_send_error(): void
+    public function test_retries_a_rate_limit_with_backoff(): void
     {
         $shop = $this->connectedShop();
-        Http::fake(['*/messages' => Http::response(['error' => ['code' => 131026, 'message' => 'undeliverable']], 400)]);
+        // 130429 is a rate limit → retryable.
+        Http::fake(['*/messages' => Http::response(['error' => ['code' => 130429, 'message' => 'rate limited']], 429)]);
         $send = $this->queueSend($shop, ['attempts' => 0]);
 
         $this->queue()->drain();
@@ -222,6 +224,7 @@ class SendQueueTest extends TestCase
         $this->assertSame('pending', $send->status);
         $this->assertSame(1, $send->attempts);
         $this->assertSame('send_failed', $send->last_error);
+        $this->assertSame('130429', $send->error_code);
         $this->assertNull($send->claimed_at);
         $this->assertTrue($send->run_at->greaterThan(now()->addMinutes(4)));
     }
@@ -229,7 +232,7 @@ class SendQueueTest extends TestCase
     public function test_fails_once_the_backoff_schedule_is_exhausted(): void
     {
         $shop = $this->connectedShop();
-        Http::fake(['*/messages' => Http::response(['error' => ['code' => 131026, 'message' => 'x']], 400)]);
+        Http::fake(['*/messages' => Http::response(['error' => ['code' => 130429, 'message' => 'x']], 429)]);
         $send = $this->queueSend($shop, ['attempts' => 3]); // backoff has 3 steps
 
         $this->queue()->drain();
@@ -238,6 +241,22 @@ class SendQueueTest extends TestCase
         $this->assertSame('failed', $send->status);
         $this->assertSame(4, $send->attempts);
         $this->assertSame('send_failed', $send->last_error);
+    }
+
+    public function test_a_permanent_meta_error_fails_at_once(): void
+    {
+        $shop = $this->connectedShop();
+        // 131026 (undeliverable) is permanent → fail immediately, no retry.
+        Http::fake(['*/messages' => Http::response(['error' => ['code' => 131026, 'message' => 'undeliverable']], 400)]);
+        $send = $this->queueSend($shop, ['attempts' => 0]);
+
+        $this->queue()->drain();
+
+        $send->refresh();
+        $this->assertSame('failed', $send->status);
+        $this->assertSame(1, $send->attempts);
+        $this->assertSame('send_failed', $send->last_error);
+        $this->assertSame('131026', $send->error_code);
     }
 
     public function test_an_ambiguous_timeout_fails_without_retry(): void
@@ -349,5 +368,56 @@ class SendQueueTest extends TestCase
         $this->artisan('herald:process-scheduled-sends')->assertSuccessful();
 
         $this->assertSame('sent', $send->refresh()->status);
+    }
+
+    // ---- campaign lifecycle (item 33b) ---------------------------------------
+
+    public function test_a_row_of_a_cancelled_campaign_is_cancelled(): void
+    {
+        $shop = $this->connectedShop();
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id, 'status' => 'cancelled']);
+        $send = $this->queueSend($shop, ['kind' => 'campaign_send', 'campaign_id' => $campaign->id, 'is_marketing' => false]);
+        Http::preventStrayRequests();
+
+        $this->queue()->drain();
+
+        $send->refresh();
+        $this->assertSame('cancelled', $send->status);
+        $this->assertSame('campaign_cancelled', $send->last_error);
+    }
+
+    public function test_a_campaign_is_marked_sent_when_its_last_row_drains(): void
+    {
+        $shop = $this->connectedShop();
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id, 'status' => 'sending']);
+        $this->fakeSend('wamid.CC');
+        $this->queueSend($shop, [
+            'kind' => 'campaign_send', 'campaign_id' => $campaign->id, 'is_marketing' => false, 'wa_id' => '923001234567',
+        ]);
+
+        $this->queue()->drain();
+
+        $this->assertSame('sent', $campaign->fresh()->status);
+    }
+
+    public function test_a_scheduled_campaign_flips_to_sending_on_its_first_row(): void
+    {
+        $shop = $this->connectedShop();
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id, 'status' => 'scheduled']);
+        $this->fakeSend('wamid.SS');
+        $this->queueSend($shop, [
+            'kind' => 'campaign_send', 'campaign_id' => $campaign->id, 'is_marketing' => false,
+            'wa_id' => '923001111111', 'dedupe_key' => "campaign:{$campaign->id}:1",
+        ]);
+        // A second row still due later keeps the campaign from finishing.
+        $this->queueSend($shop, [
+            'kind' => 'campaign_send', 'campaign_id' => $campaign->id, 'is_marketing' => false,
+            'wa_id' => '923002222222', 'run_at' => now()->addHour(), 'dedupe_key' => "campaign:{$campaign->id}:2",
+        ]);
+
+        $this->queue()->drain();
+
+        // First row worked → scheduled became sending, but not yet sent.
+        $this->assertSame('sending', $campaign->fresh()->status);
     }
 }

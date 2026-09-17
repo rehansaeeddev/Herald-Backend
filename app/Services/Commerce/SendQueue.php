@@ -2,6 +2,7 @@
 
 namespace App\Services\Commerce;
 
+use App\Models\Campaign;
 use App\Models\Checkout;
 use App\Models\Contact;
 use App\Models\Message;
@@ -101,8 +102,34 @@ class SendQueue
         });
     }
 
-    /** Run one claimed row through the pipeline. Returns the outcome bucket. */
+    /** Run one claimed row: campaign lifecycle hooks (item 33b) around the pipeline. */
     private function process(ScheduledSend $row): string
+    {
+        $campaign = $this->campaignFor($row);
+
+        if ($campaign !== null) {
+            // A row whose campaign was cancelled must never go out.
+            if ($campaign->status === 'cancelled') {
+                return $this->cancel($row, 'campaign_cancelled');
+            }
+            // Working the first row of a scheduled campaign flips it to sending.
+            if ($campaign->status === 'scheduled') {
+                $campaign->forceFill(['status' => 'sending'])->save();
+            }
+        }
+
+        $outcome = $this->pipeline($row);
+
+        // A terminal outcome may have drained the campaign's last pending row.
+        if ($campaign !== null && in_array($outcome, ['sent', 'failed', 'cancelled'], true)) {
+            $this->completeCampaignIfDrained($row->shop, $campaign);
+        }
+
+        return $outcome;
+    }
+
+    /** The send pipeline for one claimed row. Returns the outcome bucket. */
+    private function pipeline(ScheduledSend $row): string
     {
         $shop = $row->shop;
         $connection = $shop->whatsappConnection;
@@ -174,9 +201,16 @@ class SendQueue
         } catch (WhatsAppApiException $e) {
             // A timeout is wrapped with the ConnectionException as its cause: the
             // message may already have gone out, so NEVER retry — fail for review.
-            return $e->getPrevious() instanceof ConnectionException
-                ? $this->fail($row, 'ambiguous_timeout')
-                : $this->retryOrFail($row, 'send_failed');
+            if ($e->getPrevious() instanceof ConnectionException) {
+                return $this->fail($row, 'ambiguous_timeout');
+            }
+
+            // Retry only rate limits + transient errors; a permanent Meta error
+            // (bad number, template mismatch, …) would fail every attempt, so
+            // fail at once and record its code.
+            return $this->isRetryable($e)
+                ? $this->retryOrFail($row, 'send_failed', $e->metaCode)
+                : $this->fail($row, 'send_failed', $e->metaCode);
         }
 
         // Inbox returned without sending: a prior attempt with this id already exists.
@@ -250,25 +284,26 @@ class SendQueue
         return 'postponed';
     }
 
-    private function fail(ScheduledSend $row, string $code): string
+    private function fail(ScheduledSend $row, string $code, ?int $metaCode = null): string
     {
         $row->forceFill([
             'status' => 'failed',
             'attempts' => $row->attempts + 1,
             'last_error' => $code,
+            'error_code' => $metaCode !== null ? (string) $metaCode : $row->error_code,
         ])->save();
 
         return 'failed';
     }
 
     /** Reschedule with backoff, or fail once the backoff schedule is exhausted. */
-    private function retryOrFail(ScheduledSend $row, string $code): string
+    private function retryOrFail(ScheduledSend $row, string $code, ?int $metaCode = null): string
     {
         $attempts = $row->attempts + 1;
         $backoff = (array) config('whatsapp.send_backoff_minutes', [5, 15, 45]);
 
         if ($attempts > count($backoff)) {
-            return $this->fail($row, $code);
+            return $this->fail($row, $code, $metaCode);
         }
 
         $row->forceFill([
@@ -276,9 +311,46 @@ class SendQueue
             'claimed_at' => null,
             'run_at' => now()->addMinutes((int) $backoff[$attempts - 1]),
             'last_error' => $code,
+            'error_code' => $metaCode !== null ? (string) $metaCode : $row->error_code,
         ])->save();
 
         return 'postponed';
+    }
+
+    /** Retry only rate limits + transient errors; permanent Meta errors fail at once. */
+    private function isRetryable(WhatsAppApiException $e): bool
+    {
+        // Rate limits (4, 80007, 130429, 131048, 131056) + temporary errors (1, 2, 131000).
+        $retryable = [4, 80007, 130429, 131048, 131056, 1, 2, 131000];
+
+        return in_array($e->metaCode, $retryable, true) || ($e->httpStatus ?? 0) >= 500;
+    }
+
+    /** The campaign a campaign_send row belongs to (shop-scoped), or null. */
+    private function campaignFor(ScheduledSend $row): ?Campaign
+    {
+        if ($row->kind !== 'campaign_send' || $row->campaign_id === null) {
+            return null;
+        }
+
+        return $row->shop->campaigns()->find($row->campaign_id);
+    }
+
+    /** Mark a campaign sent once it has no pending rows left (item 33b). */
+    private function completeCampaignIfDrained(Shop $shop, Campaign $campaign): void
+    {
+        if (in_array($campaign->status, ['sent', 'cancelled'], true)) {
+            return;
+        }
+
+        $stillPending = $shop->scheduledSends()
+            ->where('campaign_id', $campaign->id)
+            ->where('status', 'pending')
+            ->exists();
+
+        if (! $stillPending) {
+            $campaign->forceFill(['status' => 'sent', 'sent_at' => $campaign->sent_at ?? now()])->save();
+        }
     }
 
     // ---- checks -----------------------------------------------------------
