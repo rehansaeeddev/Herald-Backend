@@ -1,0 +1,189 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\Shop;
+use App\Models\WhatsappConnection;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Processes one Meta webhook payload. Routed per change by phone_number_id, so
+ * a payload can carry data for several numbers/shops. Idempotent: a re-delivered
+ * message is a no-op (the unique (shop_id, wa_message_id) index backs this up).
+ */
+class ProcessWhatsAppWebhook implements ShouldQueue
+{
+    use Dispatchable;
+    use InteractsWithQueue;
+    use Queueable;
+    use SerializesModels;
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    public function __construct(public readonly array $payload) {}
+
+    public function handle(): void
+    {
+        foreach ($this->payload['entry'] ?? [] as $entry) {
+            foreach ($entry['changes'] ?? [] as $change) {
+                $this->handleChange($change['value'] ?? []);
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $value
+     */
+    private function handleChange(array $value): void
+    {
+        $phoneNumberId = data_get($value, 'metadata.phone_number_id');
+
+        $connection = WhatsappConnection::query()
+            ->where('phone_number_id', $phoneNumberId)
+            ->where('status', 'connected')
+            ->first();
+
+        if ($connection === null) {
+            // Unknown number: log and drop. Never fall back to another shop.
+            Log::info('WhatsApp webhook for an unknown number, dropped.', ['phone_number_id' => $phoneNumberId]);
+
+            return;
+        }
+
+        $shop = $connection->shop;
+        $contactName = data_get($value, 'contacts.0.profile.name');
+
+        foreach ($value['messages'] ?? [] as $message) {
+            $this->handleInbound($shop, (array) $message, is_string($contactName) ? $contactName : null);
+        }
+
+        foreach ($value['statuses'] ?? [] as $status) {
+            $this->handleStatus($shop, (array) $status);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     */
+    private function handleInbound(Shop $shop, array $message, ?string $contactName): void
+    {
+        $wamid = (string) ($message['id'] ?? '');
+        if ($wamid === '') {
+            return;
+        }
+
+        // Idempotent no-op on re-delivery.
+        if ($shop->messages()->where('wa_message_id', $wamid)->exists()) {
+            return;
+        }
+
+        $waId = (string) ($message['from'] ?? '');
+        // Meta sends Unix timestamps as strings.
+        $sentAt = Carbon::createFromTimestamp((int) ($message['timestamp'] ?? time()));
+
+        $contact = $shop->contacts()->firstOrCreate(['wa_id' => $waId]);
+        if ($contactName !== null && $contact->name !== $contactName) {
+            $contact->name = $contactName;
+        }
+        $contact->last_message_at = $sentAt;
+        $contact->save();
+
+        $conversation = $shop->conversations()->firstOrCreate(['contact_id' => $contact->id]);
+
+        [$type, $body, $mediaId, $mediaMime] = $this->parseContent($message);
+
+        $shop->messages()->create([
+            'conversation_id' => $conversation->id,
+            'wa_message_id' => $wamid,
+            'direction' => 'inbound',
+            'type' => $type,
+            'body' => $body,
+            'media_id' => $mediaId,
+            'media_type' => $mediaId !== null ? $type : null,
+            'media_mime' => $mediaMime,
+            'status' => 'received',
+            'sent_at' => $sentAt,
+        ]);
+
+        $conversation->forceFill([
+            'status' => 'open',
+            'unread' => true,
+            'last_message_at' => $sentAt,
+            'last_message_preview' => $this->preview($type, $body),
+            // The 24-hour customer-service window re-opens on each inbound message.
+            'window_expires_at' => $sentAt->copy()->addDay(),
+        ])->save();
+
+        // Hook points for later items:
+        //  - opt-out keywords (STOP / UNSUBSCRIBE) -> consent update
+        //  - COD confirmation replies (item 29)
+        //  - AI auto-replies (Phase 5)
+    }
+
+    /**
+     * @param  array<string, mixed>  $status
+     */
+    private function handleStatus(Shop $shop, array $status): void
+    {
+        $wamid = (string) ($status['id'] ?? '');
+        $message = $shop->messages()->where('wa_message_id', $wamid)->first();
+        if ($message === null) {
+            return;
+        }
+
+        $new = (string) ($status['status'] ?? '');
+
+        if ($new === 'failed') {
+            $error = (array) data_get($status, 'errors.0', []);
+            $message->forceFill([
+                'status' => 'failed',
+                'error_reason' => trim(((string) data_get($error, 'code', '')).': '.((string) data_get($error, 'title', '')), ': '),
+            ])->save();
+
+            return;
+        }
+
+        // Only move a status forward — Meta can deliver these out of order.
+        $rank = ['sent' => 1, 'delivered' => 2, 'read' => 3];
+        if (($rank[$new] ?? 0) > ($rank[$message->status] ?? 0)) {
+            $message->forceFill(['status' => $new])->save();
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     * @return array{0: string, 1: ?string, 2: ?string, 3: ?string}  [type, body, mediaId, mediaMime]
+     */
+    private function parseContent(array $message): array
+    {
+        $type = (string) ($message['type'] ?? 'text');
+
+        if ($type === 'text') {
+            return ['text', data_get($message, 'text.body'), null, null];
+        }
+
+        if (in_array($type, ['image', 'video', 'audio', 'document', 'sticker'], true)) {
+            return [
+                $type,
+                data_get($message, "{$type}.caption"),
+                data_get($message, "{$type}.id"),
+                data_get($message, "{$type}.mime_type"),
+            ];
+        }
+
+        // interactive / button / location / … — keep the type, best-effort body.
+        return [$type, data_get($message, 'button.text') ?? data_get($message, 'interactive.list_reply.title'), null, null];
+    }
+
+    private function preview(string $type, ?string $body): string
+    {
+        return ($body !== null && $body !== '') ? mb_substr($body, 0, 200) : '['.$type.']';
+    }
+}

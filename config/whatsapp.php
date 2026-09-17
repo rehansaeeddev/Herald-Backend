@@ -22,6 +22,9 @@ return [
     'app_id' => env('WHATSAPP_APP_ID'),
     'app_secret' => env('WHATSAPP_APP_SECRET'),
 
+    // Verify token for Meta's webhook subscription (GET challenge).
+    'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
+
     // Refresh a stored token when its real expiry is within this many days.
     'refresh_threshold_days' => (int) env('WHATSAPP_REFRESH_THRESHOLD_DAYS', 7),
 

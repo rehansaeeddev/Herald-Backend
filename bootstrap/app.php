@@ -3,6 +3,7 @@
 use App\Http\Middleware\ShopifyFrameHeaders;
 use App\Http\Middleware\VerifyShopifySessionToken;
 use App\Http\Middleware\VerifyShopifyWebhook;
+use App\Http\Middleware\VerifyWhatsAppWebhook;
 use App\Services\Shopify\Exceptions\ShopifyReauthRequired;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -22,6 +23,11 @@ return Application::configure(basePath: dirname(__DIR__))
                 ->prefix('webhooks')
                 ->group(base_path('routes/webhooks.php'));
 
+            // WhatsApp (Meta) webhook: its own X-Hub-Signature-256 scheme.
+            Route::middleware('api')
+                ->prefix('webhooks')
+                ->group(base_path('routes/webhooks_whatsapp.php'));
+
             // Embedded app shell: no session/cookies (runs in Shopify admin's iframe).
             Route::middleware('shopify.frame')
                 ->group(base_path('routes/embedded.php'));
@@ -32,6 +38,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'shopify.session' => VerifyShopifySessionToken::class,
             'shopify.webhook' => VerifyShopifyWebhook::class,
             'shopify.frame' => ShopifyFrameHeaders::class,
+            'whatsapp.webhook' => VerifyWhatsAppWebhook::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
