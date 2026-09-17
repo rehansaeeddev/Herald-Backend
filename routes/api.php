@@ -8,6 +8,7 @@ use App\Http\Controllers\Herald\CustomerController;
 use App\Http\Controllers\Herald\InboxController;
 use App\Http\Controllers\Herald\MediaController;
 use App\Http\Controllers\Herald\OrderController;
+use App\Http\Controllers\Herald\SegmentController;
 use App\Http\Controllers\Herald\ShopController;
 use App\Http\Controllers\Herald\TemplateController;
 use App\Http\Controllers\Herald\WhatsAppConnectionController;
@@ -63,6 +64,15 @@ Route::prefix('herald')
         Route::post('automations/{automation}/activate', [AutomationController::class, 'activate']);
         Route::post('automations/{automation}/pause', [AutomationController::class, 'pause']);
         Route::delete('automations/{automation}', [AutomationController::class, 'destroy']);
+
+        // Segments — reusable, opted-in contact groups for campaigns (item 32).
+        // Membership (subscribed-only) is computed by SegmentMembers from criteria;
+        // counts are recomputed live wherever they're surfaced.
+        Route::get('segments', [SegmentController::class, 'index']);
+        Route::post('segments', [SegmentController::class, 'store']);
+        Route::get('segments/{segment}', [SegmentController::class, 'show']);
+        Route::get('segments/{segment}/members', [SegmentController::class, 'members']);
+        Route::delete('segments/{segment}', [SegmentController::class, 'destroy']);
 
         // Contacts — list, stats, bulk consent (item 23a).
         Route::get('contacts', [ContactController::class, 'index']);
