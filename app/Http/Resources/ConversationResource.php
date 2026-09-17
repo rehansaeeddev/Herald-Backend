@@ -1,0 +1,31 @@
+<?php
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/**
+ * @mixin \App\Models\Conversation
+ */
+class ConversationResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'status' => $this->status,
+            'unread' => $this->unread,
+            'window_open' => $this->window_open,
+            'window_expires_at' => $this->window_expires_at?->toIso8601String(),
+            'last_message_preview' => $this->last_message_preview,
+            'last_message_at' => $this->last_message_at?->toIso8601String(),
+            'tags' => $this->tags ?? [],
+            'contact' => new ContactResource($this->whenLoaded('contact')),
+            'messages' => MessageResource::collection($this->whenLoaded('messages')),
+        ];
+    }
+}

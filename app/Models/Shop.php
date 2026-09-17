@@ -26,6 +26,10 @@ class Shop extends Model
 
     protected $fillable = [
         'domain',
+        'country_code',
+        'name',
+        'currency',
+        'timezone',
         'access_token',
         'access_token_expires_at',
         'refresh_token',

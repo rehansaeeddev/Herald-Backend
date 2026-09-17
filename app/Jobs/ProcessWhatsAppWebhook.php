@@ -46,6 +46,7 @@ class ProcessWhatsAppWebhook implements ShouldQueue
         $phoneNumberId = data_get($value, 'metadata.phone_number_id');
 
         $connection = WhatsappConnection::query()
+            ->with('shop')
             ->where('phone_number_id', $phoneNumberId)
             ->where('status', 'connected')
             ->first();

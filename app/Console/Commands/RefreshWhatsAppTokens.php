@@ -24,6 +24,7 @@ class RefreshWhatsAppTokens extends Command
         $reauth = 0;
 
         WhatsappConnection::query()
+            ->with('shop')
             ->where('status', 'connected')
             ->whereNotNull('access_token')
             ->each(function (WhatsappConnection $connection) use ($connector, &$checked, &$refreshed, &$reauth) {

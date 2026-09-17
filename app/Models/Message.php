@@ -13,6 +13,7 @@ class Message extends Model
     /** shop_id is intentionally excluded — create via $shop->messages() / a conversation. */
     protected $fillable = [
         'conversation_id',
+        'client_message_id',
         'wa_message_id',
         'direction',
         'from_bot',
