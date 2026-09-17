@@ -11,11 +11,11 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
 | 2. WhatsApp core & inbox | 11 | 11 | ✅ Done |
-| 3. Carts, orders, automations, campaigns | 10 | 6 | 🟡 In progress |
+| 3. Carts, orders, automations, campaigns | 10 | 7 | 🟡 In progress |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **51** | **31** | **0 in progress · 20 to do** |
+| **Total** | **51** | **32** | **0 in progress · 19 to do** |
 
 ---
 
@@ -69,7 +69,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **31.** Automations: create, configure, turn on/off, and send automatically when triggered — CRUD + configure + on/off + steps (replace-all in a transaction); `AutomationScheduler` fires `order_placed`/`order_fulfilled` off the order ingest into `scheduled_sends` (step expansion, cumulative delays, dedupe `order:{id}:auto:{id}:{pos}`, `is_marketing` by category, marketing needs a subscribed contact, suppressed on backfill, cancelled order cancels pending); activate guards (`trigger_not_supported` for order_delivered/back_in_stock/tagged_vip — no webhook/data — plus `not_configured`, `template_not_approved`). cart_abandoned stays on item 29
 - [ ] **32.** Segments: create, delete, work out which contacts belong to each
 - [ ] **33.** Campaigns: create, send now, schedule — a contact opt-out (item 25) must cancel that contact's pending/scheduled marketing sends (campaigns + automations)
-- [ ] **34.** Laravel queue & scheduler to replace the Node poller, so no message goes out twice
+- [x] **34.** Laravel queue & scheduler to replace the Node poller, so no message goes out twice — `SendQueue` (drained every minute by `herald:process-scheduled-sends`) claims due rows safely (row lock + `claimed_at`, 15-min stale reclaim, batches of 25 up to ~50s) and sends through the Inbox; stable `last_error` codes (`expired`/`cart_recovered`/`consent_withdrawn`/`reauth_required`/`not_connected`/`quiet_hours`/`ambiguous_timeout`/`send_failed`); `client_message_id ss:{id}:{attempts}` idempotency (no double-send after a stale reclaim); backoff 5/15/45 then failed, a timeout never retried; success stamps `message_id`, checkout `contacted_at`, automation counters; opt-out cancels pending marketing; new nullable `expires_at` (run_at + 24h). Scheduler `withoutOverlapping(10)->onOneServer()`
   - Right before each send, re-check the cart status (still open/not recovered), the contact's consent, and the connection status — don't send on stale state
   - Respect quiet hours by POSTPONING sends (reschedule `run_at`), never dropping them
 - [ ] **35.** Data for the dashboard and activity feed
