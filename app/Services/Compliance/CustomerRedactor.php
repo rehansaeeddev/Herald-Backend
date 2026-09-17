@@ -28,18 +28,48 @@ class CustomerRedactor
      */
     public function matchContacts(Shop $shop, array $payload): Collection
     {
+        return $this->matched($shop->contacts(), $shop, $payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return Collection<int, \App\Models\Checkout>
+     */
+    public function matchCheckouts(Shop $shop, array $payload): Collection
+    {
+        return $this->matched($shop->checkouts(), $shop, $payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return Collection<int, \App\Models\Order>
+     */
+    public function matchOrders(Shop $shop, array $payload): Collection
+    {
+        return $this->matched($shop->orders(), $shop, $payload);
+    }
+
+    /**
+     * Rows (contacts / checkouts / orders — all carry shopify_customer_id, email
+     * and wa_id) belonging to the customer in the payload. Empty payload fields
+     * are skipped; with no usable field, nothing matches.
+     *
+     * @param  \Illuminate\Database\Eloquent\Relations\HasMany<\Illuminate\Database\Eloquent\Model>  $relation
+     * @param  array<string, mixed>  $payload
+     * @return Collection<int, \Illuminate\Database\Eloquent\Model>
+     */
+    private function matched($relation, Shop $shop, array $payload): Collection
+    {
         $customerId = data_get($payload, 'customer.id');
         $email = data_get($payload, 'customer.email');
         $phone = data_get($payload, 'customer.phone');
-
         $waId = filled($phone) ? $this->normalize($shop, (string) $phone) : null;
 
-        // Nothing to match on → match nothing (never fall through to all contacts).
         if (blank($customerId) && blank($email) && $waId === null) {
             return collect();
         }
 
-        return $shop->contacts()
+        return $relation
             ->where(function ($query) use ($customerId, $email, $waId) {
                 if (filled($customerId)) {
                     $query->orWhere('shopify_customer_id', 'gid://shopify/Customer/'.$customerId)

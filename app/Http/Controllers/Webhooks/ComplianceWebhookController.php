@@ -57,29 +57,44 @@ class ComplianceWebhookController extends Controller
     public function customersRedact(Request $request): Response
     {
         $shop = $this->shop($request);
-        $contacts = $shop ? $this->redactor->matchContacts($shop, $request->all()) : collect();
-        $contactIds = $contacts->pluck('id')->all();
+        $payload = $request->all();
 
+        $contacts = $shop ? $this->redactor->matchContacts($shop, $payload) : collect();
+        $checkouts = $shop ? $this->redactor->matchCheckouts($shop, $payload) : collect();
+        $orders = $shop ? $this->redactor->matchOrders($shop, $payload) : collect();
+
+        // Deleting a contact cascades its conversations, messages and any pending
+        // scheduled_sends (contact_id FK). Checkouts and orders are deleted too.
         foreach ($contacts as $contact) {
-            $contact->delete(); // cascades conversations → messages
+            $contact->delete();
+        }
+        foreach ($checkouts as $checkout) {
+            $checkout->delete();
+        }
+        foreach ($orders as $order) {
+            $order->delete();
         }
 
-        if ($shop !== null && $contactIds !== []) {
+        $contactIds = $contacts->pluck('id')->all();
+        if ($shop !== null && ($contactIds !== [] || $checkouts->isNotEmpty() || $orders->isNotEmpty())) {
             $shop->activityEvents()->create([
                 'category' => 'system',
                 'tone' => 'warning',
-                'text' => 'Redacted '.count($contactIds).' contact(s) for a GDPR request.',
-                'meta' => ['type' => 'gdpr_redact', 'contact_ids' => $contactIds],
+                'text' => 'Redacted customer data for a GDPR request.',
+                'meta' => [
+                    'type' => 'gdpr_redact',
+                    'contact_ids' => $contactIds,
+                    'checkouts' => $checkouts->count(),
+                    'orders' => $orders->count(),
+                ],
             ]);
         }
 
-        // TODO (Phase 3, orders): also delete this customer's orders and cancel
-        // their pending sends once those tables exist.
-
         Log::info('Shopify compliance webhook: customers/redact', [
             'shop' => $request->attributes->get('shop_domain'),
-            'redacted' => count($contactIds),
-            'orders_to_redact' => count((array) $request->input('orders_to_redact', [])),
+            'contacts' => count($contactIds),
+            'checkouts' => $checkouts->count(),
+            'orders' => $orders->count(),
         ]);
 
         return response()->noContent(200);

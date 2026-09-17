@@ -22,6 +22,7 @@ class Checkout extends Model
         'total_cents',
         'currency',
         'abandoned_at',
+        'shopify_updated_at',
         'status',
         'contacted_at',
         'recovered_at',
@@ -34,6 +35,7 @@ class Checkout extends Model
             'line_items' => 'array',
             'total_cents' => 'integer',
             'abandoned_at' => 'datetime',
+            'shopify_updated_at' => 'datetime',
             'contacted_at' => 'datetime',
             'recovered_at' => 'datetime',
         ];

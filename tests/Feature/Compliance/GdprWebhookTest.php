@@ -2,9 +2,9 @@
 
 namespace Tests\Feature\Compliance;
 
+use App\Models\Checkout;
 use App\Models\Contact;
-use App\Models\Conversation;
-use App\Models\Message;
+use App\Models\Order;
 use App\Models\Shop;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\InteractsWithShopify;
@@ -102,6 +102,26 @@ class GdprWebhookTest extends TestCase
         $this->assertStringNotContainsString('John Doe', $haystack);
         $this->assertStringNotContainsString('923001234567', $haystack);
         $this->assertStringNotContainsString('john@example.com', $haystack);
+    }
+
+    public function test_redact_also_deletes_the_customers_checkouts_and_orders(): void
+    {
+        $shop = $this->installedShop();
+        $this->contactWithHistory($shop);
+        $checkout = Checkout::factory()->create(['shop_id' => $shop->id, 'shopify_customer_id' => '191167']);
+        $order = Order::factory()->create(['shop_id' => $shop->id, 'shopify_customer_id' => '191167']);
+        // Another customer's order must survive.
+        $otherOrder = Order::factory()->create(['shop_id' => $shop->id, 'shopify_customer_id' => '999999']);
+
+        $this->postWebhook('/webhooks/customers/redact', ['customer' => ['id' => 191167]])->assertStatus(200);
+
+        $this->assertModelMissing($checkout);
+        $this->assertModelMissing($order);
+        $this->assertModelExists($otherOrder);
+
+        $event = $shop->activityEvents()->latest('id')->first();
+        $this->assertSame(1, $event->meta['checkouts']);
+        $this->assertSame(1, $event->meta['orders']);
     }
 
     public function test_data_request_records_the_matched_contacts_without_deleting(): void

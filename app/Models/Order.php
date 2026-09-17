@@ -28,6 +28,7 @@ class Order extends Model
         'cod_status',
         'checkout_id',
         'processed_at',
+        'shopify_updated_at',
     ];
 
     protected function casts(): array
@@ -37,6 +38,7 @@ class Order extends Model
             'total_cents' => 'integer',
             'is_cod' => 'boolean',
             'processed_at' => 'datetime',
+            'shopify_updated_at' => 'datetime',
         ];
     }
 

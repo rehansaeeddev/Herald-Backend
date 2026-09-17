@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Webhooks\AppWebhookController;
+use App\Http\Controllers\Webhooks\CommerceWebhookController;
 use App\Http\Controllers\Webhooks\ComplianceWebhookController;
 use Illuminate\Support\Facades\Route;
 
@@ -16,6 +17,10 @@ use Illuminate\Support\Facades\Route;
 
 Route::post('app/uninstalled', [AppWebhookController::class, 'uninstalled']);
 Route::post('app/scopes_update', [AppWebhookController::class, 'scopesUpdate']);
+
+// Commerce ingest — one route per topic family (item 27).
+Route::post('checkouts', [CommerceWebhookController::class, 'checkouts']); // checkouts/create + update
+Route::post('orders', [CommerceWebhookController::class, 'orders']);       // orders/create + paid + updated
 
 // Mandatory compliance (GDPR) webhooks.
 Route::post('customers/data_request', [ComplianceWebhookController::class, 'customersDataRequest']);

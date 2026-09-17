@@ -33,6 +33,8 @@ class WebhookTest extends TestCase
             'customers/data_request' => ['/webhooks/customers/data_request'],
             'customers/redact' => ['/webhooks/customers/redact'],
             'shop/redact' => ['/webhooks/shop/redact'],
+            'checkouts' => ['/webhooks/checkouts'],
+            'orders' => ['/webhooks/orders'],
         ];
     }
 
