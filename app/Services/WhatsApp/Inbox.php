@@ -36,15 +36,23 @@ class Inbox
         }
 
         if (! empty($filters['search'])) {
-            $search = $filters['search'];
-            $query->whereHas('contact', function ($contact) use ($search) {
-                $contact->where('name', 'like', "%{$search}%")
-                    ->orWhere('wa_id', 'like', "%{$search}%")
-                    ->orWhere('phone', 'like', "%{$search}%");
+            $pattern = '%'.$this->escapeLike((string) $filters['search']).'%';
+            $query->whereHas('contact', function ($contact) use ($pattern) {
+                $contact->where(function ($q) use ($pattern) {
+                    $q->whereRaw("name LIKE ? ESCAPE '\\'", [$pattern])
+                        ->orWhereRaw("wa_id LIKE ? ESCAPE '\\'", [$pattern])
+                        ->orWhereRaw("phone LIKE ? ESCAPE '\\'", [$pattern]);
+                });
             });
         }
 
         return $query->cursorPaginate($perPage);
+    }
+
+    /** Escapes LIKE wildcards so a user's %, _ or \ is matched literally. */
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
     }
 
     /** A thread's messages, newest first (the client loads older via the cursor). */

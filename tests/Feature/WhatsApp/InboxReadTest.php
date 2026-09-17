@@ -83,6 +83,49 @@ class InboxReadTest extends TestCase
             ->assertJsonCount(3, 'data');
     }
 
+    public function test_conversation_without_messages_appears_and_pages(): void
+    {
+        $shop = $this->installedShop();
+        $a = $this->conversationFor($shop, ['last_message_at' => now()]); // no messages
+        $b = $this->conversationFor($shop, ['last_message_at' => now()->subMinute()]);
+
+        $first = $this->withToken($this->sessionToken())
+            ->getJson('/api/herald/conversations?per_page=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $a->id);
+
+        $cursor = $first->json('meta.next_cursor');
+        $this->assertNotNull($cursor);
+
+        $this->withToken($this->sessionToken())
+            ->getJson('/api/herald/conversations?per_page=1&cursor='.$cursor)
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $b->id);
+    }
+
+    public function test_search_treats_like_wildcards_literally(): void
+    {
+        $shop = $this->installedShop();
+        $this->conversationFor($shop, [], ['name' => 'abc']);
+        $literal = $this->conversationFor($shop, [], ['name' => 'a%c']);
+
+        $this->withToken($this->sessionToken())
+            ->getJson('/api/herald/conversations?search='.urlencode('a%c'))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $literal->id);
+    }
+
+    public function test_bad_updated_after_returns_422(): void
+    {
+        $this->installedShop();
+
+        $this->withToken($this->sessionToken())
+            ->getJson('/api/herald/conversations?updated_after=not-a-date')
+            ->assertStatus(422);
+    }
+
     public function test_another_shops_conversation_returns_404(): void
     {
         $this->installedShop();

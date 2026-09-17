@@ -96,7 +96,11 @@ class ProcessWhatsAppWebhook implements ShouldQueue
         $contact->last_message_at = $sentAt;
         $contact->save();
 
-        $conversation = $shop->conversations()->firstOrCreate(['contact_id' => $contact->id]);
+        // last_message_at is NOT NULL — set it at creation, before the update below.
+        $conversation = $shop->conversations()->firstOrCreate(
+            ['contact_id' => $contact->id],
+            ['last_message_at' => $sentAt],
+        );
 
         [$type, $body, $mediaId, $mediaMime] = $this->parseContent($message);
 

@@ -52,7 +52,7 @@ class WhatsAppSchemaTest extends TestCase
             'shop_id' => $shopId, 'wa_id' => '923001234456',
         ]);
         $conversationId = DB::table('conversations')->insertGetId([
-            'shop_id' => $shopId, 'contact_id' => $contactId,
+            'shop_id' => $shopId, 'contact_id' => $contactId, 'last_message_at' => now(),
         ]);
         DB::table('messages')->insert([
             'shop_id' => $shopId, 'conversation_id' => $conversationId, 'direction' => 'inbound',
@@ -110,7 +110,7 @@ class WhatsAppSchemaTest extends TestCase
         $shopId = DB::table('shops')->insertGetId(['domain' => $domain]);
         $contactId = DB::table('contacts')->insertGetId(['shop_id' => $shopId, 'wa_id' => '923001234456']);
         $conversationId = DB::table('conversations')->insertGetId([
-            'shop_id' => $shopId, 'contact_id' => $contactId,
+            'shop_id' => $shopId, 'contact_id' => $contactId, 'last_message_at' => now(),
         ]);
 
         return [$shopId, $conversationId];
