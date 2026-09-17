@@ -1,9 +1,24 @@
 # Herald backend (Laravel)
 
-The single backend for **Herald**, a Shopify embedded app for WhatsApp
-(inbox, carts & orders, automations, campaigns). It replaces the Node server
-inside the `Herald` app; that folder will keep only the React UI, which this
-backend serves.
+The **backend** for **Herald**, a Shopify embedded app for WhatsApp
+(inbox, carts & orders, automations, campaigns).
+
+## One repo per side (locked)
+
+- **`herald backend laravel`** (this repo) = **backend only** — the Laravel API
+  and the embedded shell. No frontend source lives here.
+- **`Herald`** (separate repo) = **frontend only** — the React SPA source.
+
+The frontend's Vite build is copied into this repo's `public/app/` (build output,
+gitignored — never source). The embedded shell reads that build's own manifest
+(`public/app/.vite/manifest.json`) and injects its entry chunk; if it's missing
+the shell returns **503**. Same origin is required so App Bridge keeps injecting
+the session token — Laravel serves the built files, never a separate domain/CDN.
+
+**Serving note:** `/app/assets/*` must be served as **static files**; only
+unmatched `/app/*` paths fall through to the embedded-shell catch-all. This works
+by default with `php artisan serve` and standard nginx `try_files`, but it's the
+kind of thing that silently breaks a deploy if the static root is misconfigured.
 
 ## Status
 
@@ -83,52 +98,31 @@ routes/
 tests/Feature/Shopify/                         auth, Admin API, webhooks, shell
 ```
 
-## Frontend (embedded React app)
+## Frontend
 
-The UI is a React SPA (Vite) that Laravel serves — no separate frontend server.
+The React SPA lives in the separate **`Herald`** repo (see its README). Here, the
+backend only:
 
-- **Stack:** React 19 + React Router 7 (client-side, basename `/app`) + TypeScript.
-  **Polaris web components** (`<s-*>`) and **App Bridge** (`<ui-nav-menu>`) load
-  from Shopify's CDN in `resources/views/embedded.blade.php`; there is no
-  `@shopify/polaris` React package.
-- **Source:** `resources/js/` — `app.tsx` (entry + router), `layout/AppLayout.tsx`
-  (nav + `<Outlet>`), `pages/*` (one per screen), `components/ErrorBoundary.tsx`.
-- **Serving:** Shopify opens the app at `/`; Laravel redirects to `/app` keeping
-  the whole query string, and every `/app/*` path returns the same shell (`@vite`
-  + `<div id="root">`). React Router handles the rest, including deep links and a
-  "page not found" catch-all.
-- **Auth:** page code calls `/api/herald/*` with plain `fetch`; App Bridge adds
-  the session token automatically.
+- **Redirects** `/` → `/app` (keeping the whole query string — App Bridge needs
+  `host`, `shop`, `id_token`, `hmac`), and serves the embedded shell for every
+  `/app/*` path (deep links + hard refresh).
+- **Reads the frontend build's manifest** (`public/app/.vite/manifest.json`) in
+  `EmbeddedAppController` and injects its entry chunk (`file` + every `css`).
+  Missing build → **503** with a dev-vs-prod message (a merchant is never told to
+  run npm), logged. Shell HTML is sent `no-store`; the hashed assets cache forever.
+- Stamps **both** the frontend SHA (from `public/app/build-info.json`) and this
+  backend's SHA into the shell as meta tags.
 
-### Build & dev
-
-```bash
-npm install
-npm run build      # production assets → public/build
-npm run typecheck  # tsc --noEmit
-npm run dev        # Vite dev server + HMR
-```
-
-### Loading inside the Shopify admin iframe
-
-The admin frames the app over **https** (your tunnel domain), so a Vite **dev**
-server on `http://localhost:5173` is blocked as **mixed content** — `npm run dev`
-alone won't render inside the admin. Load it with a **production build** instead:
-
-```bash
-npm run build      # then open the app in the admin
-```
-
-The built assets are served **same-origin** by Laravel, so there's no mixed
-content. Live HMR inside the iframe means exposing Vite over the same tunnel —
-that's wired up by the combined dev command in **item 40**.
+To try it end to end you first build the frontend in the `Herald` repo and copy
+its `dist` here (`HERALD_BACKEND_PUBLIC` points at this repo's `public/app`).
 
 ## Trying it inside Shopify admin
 
 Use a development store and the same Partner app as the Node version:
 
-1. `npm run build` (build the SPA), then `php artisan serve --port=8000` and open
-   a tunnel to it (for example `ngrok http 8000`).
+1. In the **`Herald`** repo build the frontend and copy it here (`npm run build`
+   there puts it in this repo's `public/app`). Then `php artisan serve --port=8000`
+   and open a tunnel to it (for example `ngrok http 8000`).
 2. Set `APP_URL` in `.env` to the tunnel URL.
 3. In Herald's `shopify.app.toml`, point `application_url` and the
    `[auth] redirect_urls` at the tunnel. The webhook URIs are relative, so

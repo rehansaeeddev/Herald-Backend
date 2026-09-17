@@ -1,13 +1,15 @@
 import { defineConfig } from 'vite';
 import laravel from 'laravel-vite-plugin';
 import { bunny } from 'laravel-vite-plugin/fonts';
-import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
+// Backend repo: no frontend SPA here. The React app lives in the Herald repo and
+// its build is copied into public/app (see EmbeddedAppController). This config
+// only covers the backend's own minimal CSS.
 export default defineConfig({
     plugins: [
         laravel({
-            input: ['resources/css/app.css', 'resources/js/app.tsx'],
+            input: ['resources/css/app.css'],
             refresh: true,
             fonts: [
                 bunny('Instrument Sans', {
@@ -15,7 +17,6 @@ export default defineConfig({
                 }),
             ],
         }),
-        react(),
         tailwindcss(),
     ],
     server: {

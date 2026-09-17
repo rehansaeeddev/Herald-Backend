@@ -14,36 +14,57 @@ class EmbeddedShellTest extends TestCase
         parent::setUp();
 
         $this->configureShopify();
-        // The shell renders @vite tags; in tests there's no build manifest, so
-        // stub Vite out (the SPA itself is verified by `npm run build`).
-        $this->withoutVite();
+        $this->writeFakeBuild();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->removeFakeBuild();
+
+        parent::tearDown();
+    }
+
+    /** Simulate the frontend build the Herald repo copies into public/app. */
+    private function writeFakeBuild(): void
+    {
+        @mkdir(public_path('app/.vite'), 0777, true);
+        file_put_contents(public_path('app/.vite/manifest.json'), json_encode([
+            'app/main.tsx' => ['file' => 'assets/app-abc123.js', 'css' => ['assets/app-abc123.css']],
+        ]));
+        file_put_contents(public_path('app/build-info.json'), json_encode(['sha' => 'fe12abc']));
+    }
+
+    private function removeFakeBuild(): void
+    {
+        @unlink(public_path('app/.vite/manifest.json'));
+        @unlink(public_path('app/build-info.json'));
+        @rmdir(public_path('app/.vite'));
+        @rmdir(public_path('app'));
     }
 
     public function test_root_redirects_to_app_preserving_the_query_string(): void
     {
-        // Shopify opens the app at "/", but the SPA lives under the "/app"
-        // basename — the redirect must keep every param App Bridge needs.
         $query = "host=YWRtaW4&shop={$this->shopDomain}&embedded=1&id_token=abc&hmac=def";
 
         $this->get("/?{$query}")->assertRedirect("/app?{$query}");
     }
 
-    public function test_the_shop_admin_may_frame_the_app(): void
+    public function test_the_shell_renders_the_frontend_build(): void
     {
-        $this->get("/app?shop={$this->shopDomain}&host=YWRtaW4&embedded=1&id_token=abc")
+        $response = $this->get("/app?shop={$this->shopDomain}&host=YWRtaW4&embedded=1&id_token=abc")
             ->assertOk()
             ->assertHeader(
                 'Content-Security-Policy',
                 "frame-ancestors https://{$this->shopDomain} https://admin.shopify.com;",
             );
-    }
 
-    public function test_shell_loads_app_bridge_with_the_api_key(): void
-    {
-        $response = $this->get("/app?shop={$this->shopDomain}")->assertOk();
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
 
         $response->assertSee('<meta name="shopify-api-key" content="test-api-key">', false);
-        $response->assertSee('<script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>', false);
+        $response->assertSee('<meta name="herald-frontend" content="fe12abc">', false);
+        $response->assertSee('<meta name="herald-backend"', false);
+        $response->assertSee('<script type="module" src="/app/assets/app-abc123.js"></script>', false);
+        $response->assertSee('<link rel="stylesheet" href="/app/assets/app-abc123.css">', false);
         $response->assertSee('<div id="root"></div>', false);
 
         // App Bridge has to be the first script on the page (before the SPA bundle).
@@ -52,6 +73,17 @@ class EmbeddedShellTest extends TestCase
             strpos($html, '<script'),
             strpos($html, '<script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"'),
         );
+    }
+
+    public function test_a_missing_build_returns_503_not_a_blank_page(): void
+    {
+        $this->removeFakeBuild();
+
+        $response = $this->get("/app?shop={$this->shopDomain}")
+            ->assertStatus(503)
+            ->assertSee('Frontend build not found — run npm run build in the Herald repo');
+
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
     }
 
     public function test_nested_app_paths_serve_the_shell(): void
