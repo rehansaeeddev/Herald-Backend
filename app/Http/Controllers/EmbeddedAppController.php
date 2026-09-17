@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Serves the HTML shell Shopify admin loads inside its iframe. The React frontend
- * lives in the separate Herald repo; its Vite build is copied into public/app
+ * lives in the separate Herald repo; its Vite build is copied into public/frontend
  * (build output, gitignored — never source here). This controller reads that
  * build's own manifest and injects its entry chunk. Stateless: no shop data, the
  * page fetches that from /api/herald/*.
@@ -16,6 +16,13 @@ class EmbeddedAppController extends Controller
 {
     /** The frontend's Vite entry — must match the Herald repo's build input. */
     private const ENTRY = 'app/main.tsx';
+
+    /**
+     * Public URL prefix the build is served from — a static path, never /app.
+     * Matches the default build directory (public/frontend); if you move the
+     * build via herald.frontend_path, keep the static-serving path in step.
+     */
+    private const ASSET_BASE = '/frontend/';
 
     public function __invoke(): Response
     {
@@ -28,8 +35,8 @@ class EmbeddedAppController extends Controller
         return response()
             ->view('embedded', [
                 'apiKey' => (string) config('shopify.api_key'),
-                'js' => '/app/'.$chunk['file'],
-                'css' => array_map(fn (string $href): string => '/app/'.$href, $chunk['css'] ?? []),
+                'js' => self::ASSET_BASE.$chunk['file'],
+                'css' => array_map(fn (string $href): string => self::ASSET_BASE.$href, $chunk['css'] ?? []),
                 // Two repos → support always asks "which pair is live?".
                 'frontendSha' => $this->frontendSha(),
                 'backendSha' => $this->backendSha(),
@@ -40,10 +47,18 @@ class EmbeddedAppController extends Controller
             ->header('Cache-Control', 'no-store');
     }
 
+    /** Absolute path to a file inside the frontend build directory. */
+    private function buildFile(string $name): string
+    {
+        $dir = (string) config('herald.frontend_path', public_path('frontend'));
+
+        return rtrim($dir, '/').'/'.$name;
+    }
+
     /** The manifest entry chunk (file + css), or null when the build is absent. */
     private function manifestEntry(): ?array
     {
-        $path = public_path('app/.vite/manifest.json');
+        $path = $this->buildFile('manifest.json');
         if (! is_file($path)) {
             return null;
         }
@@ -55,8 +70,8 @@ class EmbeddedAppController extends Controller
 
     private function buildUnavailable(): Response
     {
-        Log::error('Embedded shell: frontend build missing at public/app.', [
-            'manifest' => public_path('app/.vite/manifest.json'),
+        Log::error('Embedded shell: frontend build missing.', [
+            'manifest' => $this->buildFile('manifest.json'),
         ]);
 
         // A merchant must never be told to run npm; that message is for local dev.
@@ -71,7 +86,7 @@ class EmbeddedAppController extends Controller
 
     private function frontendSha(): string
     {
-        $path = public_path('app/build-info.json');
+        $path = $this->buildFile('build-info.json');
         if (! is_file($path)) {
             return 'unknown';
         }

@@ -9,37 +9,49 @@ class EmbeddedShellTest extends TestCase
 {
     use InteractsWithShopify;
 
+    /**
+     * A throwaway build directory. The controller reads the build via
+     * config('herald.frontend_path'); pointing it here means the suite can
+     * never read or delete a developer's real public/frontend build, even if
+     * it crashes mid-run.
+     */
+    private string $buildDir;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->configureShopify();
+
+        $this->buildDir = sys_get_temp_dir().'/herald-build-'.uniqid();
+        config(['herald.frontend_path' => $this->buildDir]);
+
         $this->writeFakeBuild();
     }
 
     protected function tearDown(): void
     {
-        $this->removeFakeBuild();
+        $this->clearBuild();
+        @rmdir($this->buildDir);
 
         parent::tearDown();
     }
 
-    /** Simulate the frontend build the Herald repo copies into public/app. */
+    /** Simulate the frontend build the Herald repo copies into public/frontend. */
     private function writeFakeBuild(): void
     {
-        @mkdir(public_path('app/.vite'), 0777, true);
-        file_put_contents(public_path('app/.vite/manifest.json'), json_encode([
+        @mkdir($this->buildDir, 0777, true);
+        file_put_contents("{$this->buildDir}/manifest.json", json_encode([
             'app/main.tsx' => ['file' => 'assets/app-abc123.js', 'css' => ['assets/app-abc123.css']],
         ]));
-        file_put_contents(public_path('app/build-info.json'), json_encode(['sha' => 'fe12abc']));
+        file_put_contents("{$this->buildDir}/build-info.json", json_encode(['sha' => 'fe12abc']));
     }
 
-    private function removeFakeBuild(): void
+    /** Simulate a missing build (the 503 path). */
+    private function clearBuild(): void
     {
-        @unlink(public_path('app/.vite/manifest.json'));
-        @unlink(public_path('app/build-info.json'));
-        @rmdir(public_path('app/.vite'));
-        @rmdir(public_path('app'));
+        @unlink("{$this->buildDir}/manifest.json");
+        @unlink("{$this->buildDir}/build-info.json");
     }
 
     public function test_root_redirects_to_app_preserving_the_query_string(): void
@@ -63,8 +75,8 @@ class EmbeddedShellTest extends TestCase
         $response->assertSee('<meta name="shopify-api-key" content="test-api-key">', false);
         $response->assertSee('<meta name="herald-frontend" content="fe12abc">', false);
         $response->assertSee('<meta name="herald-backend"', false);
-        $response->assertSee('<script type="module" src="/app/assets/app-abc123.js"></script>', false);
-        $response->assertSee('<link rel="stylesheet" href="/app/assets/app-abc123.css">', false);
+        $response->assertSee('<script type="module" src="/frontend/assets/app-abc123.js"></script>', false);
+        $response->assertSee('<link rel="stylesheet" href="/frontend/assets/app-abc123.css">', false);
         $response->assertSee('<div id="root"></div>', false);
 
         // App Bridge has to be the first script on the page (before the SPA bundle).
@@ -77,7 +89,7 @@ class EmbeddedShellTest extends TestCase
 
     public function test_a_missing_build_returns_503_not_a_blank_page(): void
     {
-        $this->removeFakeBuild();
+        $this->clearBuild();
 
         $response = $this->get("/app?shop={$this->shopDomain}")
             ->assertStatus(503)

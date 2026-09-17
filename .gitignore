@@ -26,5 +26,5 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 
-# Frontend build (copied in from the Herald repo; never source here)
-/public/app
+# Frontend build copied in from the Herald repo (never source here)
+/public/frontend

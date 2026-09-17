@@ -14,7 +14,7 @@
     {{-- Polaris web components (<s-page>, <s-section>, …). --}}
     <script src="https://cdn.shopify.com/shopifycloud/polaris.js"></script>
     <title>Herald</title>
-    {{-- The React SPA, built in the Herald repo and copied into public/app. --}}
+    {{-- The React SPA, built in the Herald repo and copied into public/frontend. --}}
     @foreach ($css as $href)
         <link rel="stylesheet" href="{{ $href }}">
     @endforeach

@@ -9,16 +9,20 @@ The **backend** for **Herald**, a Shopify embedded app for WhatsApp
   and the embedded shell. No frontend source lives here.
 - **`Herald`** (separate repo) = **frontend only** — the React SPA source.
 
-The frontend's Vite build is copied into this repo's `public/app/` (build output,
-gitignored — never source). The embedded shell reads that build's own manifest
-(`public/app/.vite/manifest.json`) and injects its entry chunk; if it's missing
-the shell returns **503**. Same origin is required so App Bridge keeps injecting
-the session token — Laravel serves the built files, never a separate domain/CDN.
+The frontend's Vite build is copied into this repo's `public/frontend/` (build
+output, gitignored — never source). The embedded shell reads that build's own
+manifest (`public/frontend/manifest.json`) and injects its entry chunk; if it's
+missing the shell returns **503**. Same origin is required so App Bridge keeps
+injecting the session token — Laravel serves the built files, never a separate
+domain/CDN.
 
-**Serving note:** `/app/assets/*` must be served as **static files**; only
-unmatched `/app/*` paths fall through to the embedded-shell catch-all. This works
-by default with `php artisan serve` and standard nginx `try_files`, but it's the
-kind of thing that silently breaks a deploy if the static root is misconfigured.
+**Serving note:** assets live under `/frontend/*` (a plain static path), kept
+deliberately separate from the `/app` route. `/app` and `/app/*` are pure Laravel
+routes — the shell, its redirect, CSP, and the deep-link catch-all. Assets must
+**not** share the `/app` prefix: a `public/app/` directory would be matched as a
+static file first (both `php artisan serve` and nginx `try_files $uri`) and
+shadow the `/app` route, so bare `/app` would 404/403 instead of serving the
+shell. That is why the build is served from `/frontend`, never `/app`.
 
 ## Status
 
@@ -106,22 +110,22 @@ backend only:
 - **Redirects** `/` → `/app` (keeping the whole query string — App Bridge needs
   `host`, `shop`, `id_token`, `hmac`), and serves the embedded shell for every
   `/app/*` path (deep links + hard refresh).
-- **Reads the frontend build's manifest** (`public/app/.vite/manifest.json`) in
+- **Reads the frontend build's manifest** (`public/frontend/manifest.json`) in
   `EmbeddedAppController` and injects its entry chunk (`file` + every `css`).
   Missing build → **503** with a dev-vs-prod message (a merchant is never told to
   run npm), logged. Shell HTML is sent `no-store`; the hashed assets cache forever.
-- Stamps **both** the frontend SHA (from `public/app/build-info.json`) and this
-  backend's SHA into the shell as meta tags.
+- Stamps **both** the frontend SHA (from `public/frontend/build-info.json`) and
+  this backend's SHA into the shell as meta tags.
 
 To try it end to end you first build the frontend in the `Herald` repo and copy
-its `dist` here (`HERALD_BACKEND_PUBLIC` points at this repo's `public/app`).
+its `dist` here (`HERALD_BACKEND_PUBLIC` points at this repo's `public/frontend`).
 
 ## Trying it inside Shopify admin
 
 Use a development store and the same Partner app as the Node version:
 
 1. In the **`Herald`** repo build the frontend and copy it here (`npm run build`
-   there puts it in this repo's `public/app`). Then `php artisan serve --port=8000`
+   there puts it in this repo's `public/frontend`). Then `php artisan serve --port=8000`
    and open a tunnel to it (for example `ngrok http 8000`).
 2. Set `APP_URL` in `.env` to the tunnel URL.
 3. In Herald's `shopify.app.toml`, point `application_url` and the
