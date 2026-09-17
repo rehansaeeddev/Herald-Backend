@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Herald\ContactController;
 use App\Http\Controllers\Herald\CustomerController;
 use App\Http\Controllers\Herald\InboxController;
 use App\Http\Controllers\Herald\MediaController;
@@ -38,6 +39,11 @@ Route::prefix('herald')
 
         // Shopify customer search (item 21).
         Route::get('customers/search', [CustomerController::class, 'search']);
+
+        // Contacts — list, stats, bulk consent (item 23a).
+        Route::get('contacts', [ContactController::class, 'index']);
+        Route::get('contacts/stats', [ContactController::class, 'stats']);
+        Route::post('contacts/consent', [ContactController::class, 'consent']);
 
         // WhatsApp message templates — read (item 22a) + write (item 22b).
         Route::get('templates', [TemplateController::class, 'index']);

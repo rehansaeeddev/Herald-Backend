@@ -10,12 +10,12 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 |-------|-------|------|--------|
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
-| 2. WhatsApp core & inbox | 10 | 8 | 🟡 In progress |
+| 2. WhatsApp core & inbox | 11 | 8 | 🟡 In progress |
 | 3. Carts, orders, automations, campaigns | 10 | 0 | ⬜ |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **50** | **22** | **0 in progress · 28 to do** |
+| **Total** | **51** | **22** | **1 in progress · 28 to do** |
 
 ---
 
@@ -53,43 +53,46 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **22.** Templates: sync with Meta, create/edit/delete, drafts, submit for review, test send
   - [x] **22a.** Sync & read: WABA-scoped Meta sync (paging, cross-shop upsert, prune), `components` column, `TemplateStatus` enum, list/show endpoints, `whatsapp:sync-templates` command, `message_template_status_update` webhook
   - [x] **22b.** Write & test-send: create/edit/delete, local drafts, submit for review, test send (positional-variable conversion, param validation, shared-delete warning)
-- [ ] **23.** Contacts: list & stats, CSV import, consent updates
+- [ ] 🟡 **23.** Contacts: list & stats, CSV import, consent updates
+  - [x] **23a.** List, stats, bulk consent — DB-side list (filter/search/whitelisted sort + `id` tie-breaker, pagination), stats endpoint, bulk consent (subscribe needs `confirm_consent`), audit event
+  - [ ] **23b.** CSV import — queued job + per-row report, dedup by (shop, wa_id), tag merge, consent gating (`none`→`subscribed` only, with confirmation), one running import per shop
 - [ ] **24.** Real handling for the GDPR customer webhooks, now that customer data is stored
+- [ ] **25.** STOP/UNSUBSCRIBE keywords: auto-opt-out on inbound STOP/UNSUBSCRIBE (and opt back in with START), from the Meta webhook
 
 ## Phase 3 — Carts, orders, automations, campaigns ⬜
 
-- [ ] **25.** Tables: checkouts, orders, automations and their steps, segments, campaigns
-- [ ] **26.** Webhooks: `checkouts/create` & `checkouts/update`; `orders/create`, `orders/paid`, `orders/updated`
-- [ ] **27.** One-time import of existing carts and orders from Shopify
-- [ ] **28.** Abandoned cart recovery, both manual and automatic
-- [ ] **29.** Cash-on-delivery (COD) confirmation flow: send the message and handle the reply
-- [ ] **30.** Automations: create, configure, turn on/off, and send automatically when triggered
-- [ ] **31.** Segments: create, delete, work out which contacts belong to each
-- [ ] **32.** Campaigns: create, send now, schedule
-- [ ] **33.** Laravel queue & scheduler to replace the Node poller, so no message goes out twice
-- [ ] **34.** Data for the dashboard and activity feed
+- [ ] **26.** Tables: checkouts, orders, automations and their steps, segments, campaigns
+- [ ] **27.** Webhooks: `checkouts/create` & `checkouts/update`; `orders/create`, `orders/paid`, `orders/updated`
+- [ ] **28.** One-time import of existing carts and orders from Shopify
+- [ ] **29.** Abandoned cart recovery, both manual and automatic
+- [ ] **30.** Cash-on-delivery (COD) confirmation flow: send the message and handle the reply
+- [ ] **31.** Automations: create, configure, turn on/off, and send automatically when triggered
+- [ ] **32.** Segments: create, delete, work out which contacts belong to each
+- [ ] **33.** Campaigns: create, send now, schedule
+- [ ] **34.** Laravel queue & scheduler to replace the Node poller, so no message goes out twice
+- [ ] **35.** Data for the dashboard and activity feed
 
 ## Phase 4 — React frontend on Laravel ⬜
 
-- [ ] **35.** Move the UI into a React app (Vite) that Laravel serves
-- [ ] **36.** Shared helper for calling the Laravel API
-- [ ] **37.** Port the 11 active pages: Dashboard, Connection, Inbox, Contacts, Carts & orders, Automations (with the builder), Campaigns, Segments, Templates (with the editor), Settings, Setup wizard
-- [ ] **38.** Swap Polaris React (retired by Shopify) for Polaris web components
-- [ ] **39.** One command that starts Laravel, Vite and the tunnel together
+- [ ] **36.** Move the UI into a React app (Vite) that Laravel serves
+- [ ] **37.** Shared helper for calling the Laravel API
+- [ ] **38.** Port the 11 active pages: Dashboard, Connection, Inbox, Contacts, Carts & orders, Automations (with the builder), Campaigns, Segments, Templates (with the editor), Settings, Setup wizard
+- [ ] **39.** Swap Polaris React (retired by Shopify) for Polaris web components
+- [ ] **40.** One command that starts Laravel, Vite and the tunnel together
 
 ## Phase 5 — AI ⬜
 
-- [ ] **40.** AI service at `/api/ai/*`, using Groq for now and a self-hosted model later
-- [ ] **41.** Chatbot settings, suggested replies in the Inbox, and handing chats to a person when the bot can't answer
-- [ ] **42.** Turn the AI Chatbot page back on
+- [ ] **41.** AI service at `/api/ai/*`, using Groq for now and a self-hosted model later
+- [ ] **42.** Chatbot settings, suggested replies in the Inbox, and handing chats to a person when the bot can't answer
+- [ ] **43.** Turn the AI Chatbot page back on
 
 ## Phase 6 — Switch over & launch ⬜
 
-- [ ] **43.** Point `shopify.app.toml` at the Laravel server and run `shopify app deploy`
-- [ ] **44.** Delete the Node server code from Herald (`app/lib`, `prisma`, `shopify.server.ts`, webhook routes)
-- [ ] **45.** Production setup: MySQL, Redis queue, HTTPS hosting, backups, monitoring
-- [ ] **46.** Fix the API version in the toml: `2026-10` isn't a stable release until 1 October
-- [ ] **47.** Get Shopify's approval for Protected Customer Data (needed to read customer phone numbers)
-- [ ] **48.** Billing, using Shopify's Billing API
-- [ ] **49.** Decide what to do with the hidden pages: Analytics, Team, Integrations
-- [ ] **50.** Submit to the App Store
+- [ ] **44.** Point `shopify.app.toml` at the Laravel server and run `shopify app deploy`
+- [ ] **45.** Delete the Node server code from Herald (`app/lib`, `prisma`, `shopify.server.ts`, webhook routes)
+- [ ] **46.** Production setup: MySQL, Redis queue, HTTPS hosting, backups, monitoring
+- [ ] **47.** Fix the API version in the toml: `2026-10` isn't a stable release until 1 October
+- [ ] **48.** Get Shopify's approval for Protected Customer Data (needed to read customer phone numbers)
+- [ ] **49.** Billing, using Shopify's Billing API
+- [ ] **50.** Decide what to do with the hidden pages: Analytics, Team, Integrations
+- [ ] **51.** Submit to the App Store
