@@ -6,12 +6,37 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\ConversationResource;
 use App\Http\Resources\MessageResource;
 use App\Models\Shop;
+use App\Services\WhatsApp\Exceptions\CategoryDisabled;
+use App\Services\WhatsApp\Exceptions\NotOptedIn;
+use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
+use App\Services\WhatsApp\Exceptions\WhatsAppApiException;
+use App\Services\WhatsApp\Exceptions\WhatsAppInvalidMedia;
+use App\Services\WhatsApp\Exceptions\WhatsAppNotConnected;
+use App\Services\WhatsApp\Exceptions\WhatsAppReauthRequired;
+use App\Services\WhatsApp\Exceptions\WindowClosed;
 use App\Services\WhatsApp\Inbox;
+use App\Services\WhatsApp\MediaType;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\UploadedFile;
 
 class InboxController extends Controller
 {
+    /** Per-category media limits (MB) and MIME allowlist, per Meta. */
+    private const MEDIA = [
+        'image' => [5, ['image/jpeg', 'image/png']],
+        'video' => [16, ['video/mp4', 'video/3gpp']],
+        'audio' => [16, ['audio/aac', 'audio/mp4', 'audio/mpeg', 'audio/amr', 'audio/ogg']],
+        'document' => [100, [
+            'application/pdf', 'text/plain', 'application/msword', 'application/vnd.ms-excel',
+            'application/vnd.ms-powerpoint',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        ]],
+    ];
+
     public function __construct(private readonly Inbox $inbox) {}
 
     /** Conversation list — cursor-paginated, filtered, newest activity first. */
@@ -25,13 +50,9 @@ class InboxController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        $conversations = $this->inbox->list(
-            $this->shop($request),
-            $filters,
-            (int) ($filters['per_page'] ?? 30),
+        return ConversationResource::collection(
+            $this->inbox->list($this->shop($request), $filters, (int) ($filters['per_page'] ?? 30)),
         );
-
-        return ConversationResource::collection($conversations);
     }
 
     /** One thread: the conversation + its messages (paginated). 404 for another shop's id. */
@@ -43,10 +64,103 @@ class InboxController extends Controller
 
         $shop = $this->shop($request);
         $model = $shop->conversations()->with('contact')->findOrFail($conversation);
-        $perPage = (int) ($validated['per_page'] ?? 50);
 
-        return MessageResource::collection($this->inbox->thread($model, $perPage))
+        return MessageResource::collection($this->inbox->thread($model, (int) ($validated['per_page'] ?? 50)))
             ->additional(['conversation' => new ConversationResource($model)]);
+    }
+
+    /** Reply: text | template | media. */
+    public function reply(Request $request, string $conversation): JsonResponse
+    {
+        $type = (string) $request->input('type', 'text');
+
+        $rules = [
+            'type' => ['required', 'in:text,template,media'],
+            'client_message_id' => ['nullable', 'string', 'max:100'],
+        ];
+        $rules += match ($type) {
+            'text' => ['body' => ['required', 'string', 'max:4096']],
+            'template' => [
+                'template' => ['required', 'string', 'max:512'],
+                'language' => ['required', 'string', 'max:10'],
+                'components' => ['nullable', 'array'],
+            ],
+            'media' => [
+                'file' => ['required', 'file'],
+                'caption' => ['nullable', 'string', 'max:1024'],
+            ],
+            default => [],
+        };
+        $data = $request->validate($rules);
+
+        $shop = $this->shop($request);
+        $model = $shop->conversations()->with('contact')->findOrFail($conversation);
+
+        $input = ['type' => $type, 'client_message_id' => $data['client_message_id'] ?? null];
+
+        if ($type === 'text') {
+            $input['body'] = $data['body'];
+        } elseif ($type === 'template') {
+            $input['template'] = $data['template'];
+            $input['language'] = $data['language'];
+            $input['components'] = $data['components'] ?? [];
+        } else { // media
+            /** @var UploadedFile $file */
+            $file = $request->file('file');
+
+            try {
+                $mediaType = $this->validateMedia($file);
+            } catch (WhatsAppInvalidMedia $e) {
+                return $this->error('invalid_media', $e->getMessage(), 422);
+            }
+
+            $input['media_type'] = $mediaType;
+            $input['contents'] = (string) file_get_contents($file->getRealPath());
+            $input['filename'] = $file->getClientOriginalName();
+            $input['mime'] = $file->getMimeType() ?: $file->getClientMimeType();
+            $input['caption'] = $data['caption'] ?? null;
+        }
+
+        try {
+            $message = $this->inbox->reply($shop, $model, $input);
+        } catch (WindowClosed $e) {
+            return $this->error('window_closed', $e->getMessage(), 422);
+        } catch (TemplateNotApproved $e) {
+            return $this->error('template_not_approved', $e->getMessage(), 422);
+        } catch (NotOptedIn $e) {
+            return $this->error('not_opted_in', $e->getMessage(), 403);
+        } catch (CategoryDisabled $e) {
+            return $this->error('category_disabled', $e->getMessage(), 403);
+        } catch (WhatsAppReauthRequired $e) {
+            return $this->error('reauth_required', $e->getMessage(), 409);
+        } catch (WhatsAppNotConnected $e) {
+            return $this->error('not_connected', $e->getMessage(), 422);
+        } catch (WhatsAppApiException $e) {
+            return $this->error('send_failed', $e->getMessage(), 502);
+        }
+
+        return response()->json(['message' => new MessageResource($message)], 201);
+    }
+
+    private function validateMedia(UploadedFile $file): MediaType
+    {
+        $mime = $file->getMimeType() ?: $file->getClientMimeType();
+        $type = MediaType::fromMime($mime);
+        [$limitMb, $allowed] = self::MEDIA[$type->value];
+
+        if (! in_array($mime, $allowed, true)) {
+            throw new WhatsAppInvalidMedia("Unsupported media type: {$mime}.");
+        }
+        if ($file->getSize() > $limitMb * 1024 * 1024) {
+            throw new WhatsAppInvalidMedia("File exceeds the {$limitMb} MB limit for {$type->value}.");
+        }
+
+        return $type;
+    }
+
+    private function error(string $code, string $message, int $status): JsonResponse
+    {
+        return response()->json(['code' => $code, 'message' => $message], $status);
     }
 
     private function shop(Request $request): Shop
