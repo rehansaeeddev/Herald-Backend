@@ -10,12 +10,12 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 |-------|-------|------|--------|
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
-| 2. WhatsApp core & inbox | 10 | 2 | 🟡 In progress |
+| 2. WhatsApp core & inbox | 10 | 3 | 🟡 In progress |
 | 3. Carts, orders, automations, campaigns | 10 | 0 | ⬜ |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **50** | **16** | **0 in progress · 34 to do** |
+| **Total** | **50** | **17** | **0 in progress · 33 to do** |
 
 ---
 
@@ -43,7 +43,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 
 - [x] **15.** Tables: WhatsApp connection, contacts, conversations, messages, templates, activity log — migrations, models, factories, tests (verified on SQLite + MySQL)
 - [x] **16.** WhatsApp Cloud API client: send text/template/media messages, mark read, upload & download media — client, typed exceptions, test-creds command, tests
-- [ ] **17.** Connecting WhatsApp: Meta embedded signup, manual connect, refresh the 60-day token, disconnect
+- [x] **17.** Connecting WhatsApp: Meta embedded signup, manual connect, refresh the 60-day token, disconnect — Connector, API endpoints, onboarding lifecycle, daily refresh command, tests
 - [ ] **18.** Meta webhook (`/webhooks/whatsapp`): signature check, incoming messages, delivery statuses
 - [ ] **19.** Inbox: conversation list & threads, start, reply, send media, mark read, resolve, opt-in, the 24-hour reply window
 - [ ] **20.** Media proxy endpoint
