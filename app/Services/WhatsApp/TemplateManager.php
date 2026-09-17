@@ -47,7 +47,7 @@ class TemplateManager
      * Pull the WABA's templates from Meta and upsert them into every shop that
      * shares the account.
      *
-     * @return int  number of templates Meta returned
+     * @return int number of templates Meta returned
      *
      * @throws WhatsAppNotConnected|Exceptions\WhatsAppReauthRequired|Exceptions\WhatsAppApiException
      */
@@ -289,7 +289,7 @@ class TemplateManager
      * the template's send_spec so we never send params that don't match it.
      *
      * @param  array<string, mixed>  $params  {to, header_media?, header_text?, body?:{var:val}, buttons?:{index:val}}
-     * @return string  the sent message's wamid
+     * @return string the sent message's wamid
      *
      * @throws TemplateNotApproved|TemplateParamsIncomplete|WhatsAppNotConnected
      */

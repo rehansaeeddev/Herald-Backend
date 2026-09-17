@@ -128,7 +128,7 @@ class ContactImporter
 
     /**
      * @param  array<int, string>  $header
-     * @return array<string, int>  field → column index
+     * @return array<string, int> field → column index
      *
      * @throws NoPhoneColumn
      */
@@ -189,7 +189,7 @@ class ContactImporter
     }
 
     /**
-     * @return array{0: ?string, 1: ?string}  [wa_id, skip reason]
+     * @return array{0: ?string, 1: ?string} [wa_id, skip reason]
      */
     private function normalizePhone(Shop $shop, string $phone): array
     {

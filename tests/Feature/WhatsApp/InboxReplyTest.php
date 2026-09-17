@@ -5,6 +5,7 @@ namespace Tests\Feature\WhatsApp;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Models\Shop;
 use App\Models\Template;
 use App\Models\WhatsappConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -20,9 +21,10 @@ class InboxReplyTest extends TestCase
     use RefreshDatabase;
 
     private const MESSAGES = 'https://graph.facebook.com/v26.0/PN/messages';
+
     private const MEDIA = 'https://graph.facebook.com/v26.0/PN/media';
 
-    private \App\Models\Shop $shop;
+    private Shop $shop;
 
     protected function setUp(): void
     {

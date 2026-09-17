@@ -9,6 +9,7 @@ use App\Models\Template;
 use App\Models\WhatsappConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 use Tests\Concerns\InteractsWithShopify;
 use Tests\TestCase;
 
@@ -36,7 +37,7 @@ class OrderCodConfirmTest extends TestCase
         ]);
     }
 
-    private function confirm(int $orderId): \Illuminate\Testing\TestResponse
+    private function confirm(int $orderId): TestResponse
     {
         return $this->withToken($this->sessionToken())
             ->postJson("/api/herald/orders/{$orderId}/cod/confirm", ['template' => 'cod_confirm', 'language' => 'en_US']);

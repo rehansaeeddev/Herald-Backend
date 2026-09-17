@@ -19,9 +19,13 @@ class ConnectorTest extends TestCase
     use RefreshDatabase;
 
     private const OAUTH = 'https://graph.facebook.com/v26.0/oauth/access_token*';
+
     private const DEBUG = 'https://graph.facebook.com/v26.0/debug_token*';
+
     private const SUBSCRIBE = 'https://graph.facebook.com/v26.0/*/subscribed_apps';
+
     private const REGISTER = 'https://graph.facebook.com/v26.0/*/register';
+
     private const PHONE_NUMBERS = 'https://graph.facebook.com/v26.0/*/phone_numbers*';
 
     protected function setUp(): void

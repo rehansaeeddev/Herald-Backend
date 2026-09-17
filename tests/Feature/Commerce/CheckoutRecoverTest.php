@@ -10,6 +10,7 @@ use App\Models\Template;
 use App\Models\WhatsappConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 use Tests\Concerns\InteractsWithShopify;
 use Tests\TestCase;
 
@@ -38,7 +39,7 @@ class CheckoutRecoverTest extends TestCase
         ]);
     }
 
-    private function recover(int $checkoutId): \Illuminate\Testing\TestResponse
+    private function recover(int $checkoutId): TestResponse
     {
         return $this->withToken($this->sessionToken())
             ->postJson("/api/herald/checkouts/{$checkoutId}/recover", [

@@ -79,7 +79,7 @@ class ContactDirectory
      * Bulk consent change, scoped to the shop, with an audit event.
      *
      * @param  array<int, int>  $ids
-     * @return int  contacts updated
+     * @return int contacts updated
      */
     public function setConsent(Shop $shop, array $ids, string $consent, string $actor): int
     {

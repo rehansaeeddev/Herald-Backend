@@ -65,7 +65,7 @@ class ProcessWhatsAppWebhook implements ShouldQueue
 
     /**
      * @param  array<string, mixed>  $value
-     * @return bool  whether a status referenced a not-yet-stored message
+     * @return bool whether a status referenced a not-yet-stored message
      */
     private function handleChange(array $value): bool
     {
@@ -272,7 +272,7 @@ class ProcessWhatsAppWebhook implements ShouldQueue
 
     /**
      * @param  array<string, mixed>  $message
-     * @return array{0: string, 1: ?string, 2: ?string, 3: ?string}  [type, body, mediaId, mediaMime]
+     * @return array{0: string, 1: ?string, 2: ?string, 3: ?string} [type, body, mediaId, mediaMime]
      */
     private function parseContent(array $message): array
     {

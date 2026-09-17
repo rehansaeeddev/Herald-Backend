@@ -2,6 +2,7 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Jobs\SyncShopDetails;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -136,7 +137,7 @@ class Inbox
     {
         // Lazy fallback: parsing a local number needs the shop's country.
         if ($shop->country_code === null) {
-            \App\Jobs\SyncShopDetails::dispatchSync($shop->id);
+            SyncShopDetails::dispatchSync($shop->id);
             $shop->refresh();
         }
 

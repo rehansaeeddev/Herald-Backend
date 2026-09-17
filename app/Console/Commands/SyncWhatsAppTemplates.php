@@ -7,6 +7,7 @@ use App\Models\WhatsappConnection;
 use App\Services\WhatsApp\Exceptions\WhatsAppApiException;
 use App\Services\WhatsApp\TemplateManager;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
 
 /**
  * Sync WhatsApp message templates from Meta into our tables. Templates are
@@ -53,9 +54,9 @@ class SyncWhatsAppTemplates extends Command
      * otherwise the first connected shop of each WABA (the sync fans out to the
      * rest).
      *
-     * @return \Illuminate\Support\Collection<int, Shop>
+     * @return Collection<int, Shop>
      */
-    private function targetShops(): \Illuminate\Support\Collection
+    private function targetShops(): Collection
     {
         if ($argument = $this->argument('shop')) {
             $shop = Shop::query()

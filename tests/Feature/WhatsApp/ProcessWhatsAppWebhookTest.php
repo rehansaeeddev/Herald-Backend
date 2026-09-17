@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
+use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -172,7 +173,7 @@ class ProcessWhatsAppWebhookTest extends TestCase
         $this->connectedShop('PN');
 
         $job = new ProcessWhatsAppWebhook($this->statuses('PN', 'wamid.MISSING', 'delivered'));
-        $queueJob = \Mockery::mock(\Illuminate\Contracts\Queue\Job::class);
+        $queueJob = \Mockery::mock(Job::class);
         $queueJob->shouldReceive('attempts')->andReturn(1);
         $queueJob->shouldReceive('release')->once();
         $job->setJob($queueJob);

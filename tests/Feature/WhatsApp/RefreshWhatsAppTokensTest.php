@@ -14,6 +14,7 @@ class RefreshWhatsAppTokensTest extends TestCase
     use RefreshDatabase;
 
     private const OAUTH = 'https://graph.facebook.com/v26.0/oauth/access_token*';
+
     private const DEBUG = 'https://graph.facebook.com/v26.0/debug_token*';
 
     protected function setUp(): void

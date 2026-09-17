@@ -121,7 +121,7 @@ class WhatsAppConnectionController extends Controller
         foreach ($data['numbers'] as $number) {
             try {
                 $e164 = $this->phoneNumber->normalize($shop, $number);
-            } catch (CountryCodeRequired | InvalidPhoneNumber) {
+            } catch (CountryCodeRequired|InvalidPhoneNumber) {
                 return response()->json([
                     'code' => 'invalid_phone',
                     'message' => "“{$number}” isn’t a valid phone number. Use the full international format, e.g. +923001234567.",

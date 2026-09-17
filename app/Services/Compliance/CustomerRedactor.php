@@ -2,10 +2,15 @@
 
 namespace App\Services\Compliance;
 
+use App\Models\Checkout;
+use App\Models\Contact;
+use App\Models\Order;
 use App\Models\Shop;
 use App\Services\WhatsApp\Exceptions\CountryCodeRequired;
 use App\Services\WhatsApp\Exceptions\InvalidPhoneNumber;
 use App\Services\WhatsApp\PhoneNumber;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 
 /**
@@ -24,7 +29,7 @@ class CustomerRedactor
 
     /**
      * @param  array<string, mixed>  $payload  the webhook body (customer.{id,email,phone})
-     * @return Collection<int, \App\Models\Contact>
+     * @return Collection<int, Contact>
      */
     public function matchContacts(Shop $shop, array $payload): Collection
     {
@@ -33,7 +38,7 @@ class CustomerRedactor
 
     /**
      * @param  array<string, mixed>  $payload
-     * @return Collection<int, \App\Models\Checkout>
+     * @return Collection<int, Checkout>
      */
     public function matchCheckouts(Shop $shop, array $payload): Collection
     {
@@ -42,7 +47,7 @@ class CustomerRedactor
 
     /**
      * @param  array<string, mixed>  $payload
-     * @return Collection<int, \App\Models\Order>
+     * @return Collection<int, Order>
      */
     public function matchOrders(Shop $shop, array $payload): Collection
     {
@@ -54,9 +59,9 @@ class CustomerRedactor
      * and wa_id) belonging to the customer in the payload. Empty payload fields
      * are skipped; with no usable field, nothing matches.
      *
-     * @param  \Illuminate\Database\Eloquent\Relations\HasMany<\Illuminate\Database\Eloquent\Model>  $relation
+     * @param  HasMany<Model>  $relation
      * @param  array<string, mixed>  $payload
-     * @return Collection<int, \Illuminate\Database\Eloquent\Model>
+     * @return Collection<int, Model>
      */
     private function matched($relation, Shop $shop, array $payload): Collection
     {
@@ -89,7 +94,7 @@ class CustomerRedactor
     {
         try {
             return $this->phoneNumber->normalize($shop, $phone);
-        } catch (CountryCodeRequired | InvalidPhoneNumber) {
+        } catch (CountryCodeRequired|InvalidPhoneNumber) {
             return null;
         }
     }

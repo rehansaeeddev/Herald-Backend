@@ -15,7 +15,9 @@ class WhatsAppConnectionControllerTest extends TestCase
     use RefreshDatabase;
 
     private const DEBUG = 'https://graph.facebook.com/v26.0/debug_token*';
+
     private const SUBSCRIBE = 'https://graph.facebook.com/v26.0/*/subscribed_apps';
+
     private const PHONE_STATUS = 'https://graph.facebook.com/v26.0/12345?*';
 
     protected function setUp(): void
