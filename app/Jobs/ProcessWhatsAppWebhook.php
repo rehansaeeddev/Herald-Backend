@@ -114,6 +114,11 @@ class ProcessWhatsAppWebhook implements ShouldQueue
         $contact->last_message_at = $sentAt;
         $contact->save();
 
+        // Fill in details from Shopify for a brand-new contact (best-effort).
+        if ($contact->wasRecentlyCreated) {
+            EnrichContact::dispatch($contact->id);
+        }
+
         // last_message_at is NOT NULL — set it at creation, before the update below.
         $conversation = $shop->conversations()->firstOrCreate(
             ['contact_id' => $contact->id],

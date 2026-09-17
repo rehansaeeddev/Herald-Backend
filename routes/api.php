@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Herald\CustomerController;
 use App\Http\Controllers\Herald\InboxController;
 use App\Http\Controllers\Herald\MediaController;
 use App\Http\Controllers\Herald\ShopController;
@@ -33,6 +34,9 @@ Route::prefix('herald')
 
         // Media proxy (item 20).
         Route::get('media/{mediaId}', [MediaController::class, 'show']);
+
+        // Shopify customer search (item 21).
+        Route::get('customers/search', [CustomerController::class, 'search']);
 
         Route::get('whatsapp/connection', [WhatsAppConnectionController::class, 'show']);
         Route::post('whatsapp/connect/embedded', [WhatsAppConnectionController::class, 'connectEmbedded']);
