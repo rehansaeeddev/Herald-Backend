@@ -11,11 +11,11 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
 | 2. WhatsApp core & inbox | 11 | 11 | ✅ Done |
-| 3. Carts, orders, automations, campaigns | 10 | 3 | 🟡 In progress |
+| 3. Carts, orders, automations, campaigns | 10 | 4 | 🟡 In progress |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **51** | **28** | **0 in progress · 23 to do** |
+| **Total** | **51** | **29** | **0 in progress · 22 to do** |
 
 ---
 
@@ -63,13 +63,15 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 
 - [x] **26.** Tables: checkouts, orders, automations and their steps, segments, campaigns — migrations, models, factories, schema test; the send queue is `scheduled_sends` (dedupe-unique per shop, `is_marketing`, contact/message FKs, `claimed_at`). GDPR: `customers/redact` (item 24) must also delete that customer's orders and cancel their pending sends — `shopify_customer_id` is on checkouts/orders for that; wiring lands with the order handling
 - [x] **27.** Webhooks: `checkouts/create` & `checkouts/update`; `orders/create`, `orders/paid`, `orders/updated` — queued ingest (CommerceIngest), string→minor-unit money (0/2/3-decimal), out-of-order skip via `shopify_updated_at`, checkout→order recovered-flip (id + token), COD detection, PCD-safe (empty customer fields OK); extended `customers/redact` to delete the customer's checkouts + orders
-- [ ] **28.** One-time import of existing carts and orders from Shopify
+- [x] **28.** One-time import of existing carts and orders from Shopify — `BackfillCommerce` job pulls recent orders + abandoned checkouts via Admin GraphQL (cursor pagination, capped 5 pages each), maps nodes into webhook-shaped arrays (GID stripped, string money, `updatedAt` for staleness) and reuses `CommerceIngest` upserts (idempotent, stale-safe); recovery enqueue suppressed on import; graceful on GraphQL/PCD errors. Trigger: `POST /commerce/backfill` + `herald:backfill-commerce` command
 - [x] **29.** Abandoned cart recovery, both manual and automatic — `RecoveryScheduler` enqueues `scheduled_sends` from active cart_abandoned automations on abandon (dedupe, delay, is_marketing by category) + cancels on recovery (both checkout_id/token); manual `POST /checkouts/{id}/recover` sends a template now via the Inbox (consent-gated), stamps contacted_at, cancels pending. The queue DRAIN that fires the automatic sends is item 34.
 - [ ] **30.** Cash-on-delivery (COD) confirmation flow: send the message and handle the reply
 - [ ] **31.** Automations: create, configure, turn on/off, and send automatically when triggered
 - [ ] **32.** Segments: create, delete, work out which contacts belong to each
 - [ ] **33.** Campaigns: create, send now, schedule — a contact opt-out (item 25) must cancel that contact's pending/scheduled marketing sends (campaigns + automations)
 - [ ] **34.** Laravel queue & scheduler to replace the Node poller, so no message goes out twice
+  - Right before each send, re-check the cart status (still open/not recovered), the contact's consent, and the connection status — don't send on stale state
+  - Respect quiet hours by POSTPONING sends (reschedule `run_at`), never dropping them
 - [ ] **35.** Data for the dashboard and activity feed
 
 ## Phase 4 — React frontend on Laravel ⬜

@@ -29,8 +29,9 @@ class CommerceIngest
 
     /**
      * @param  array<string, mixed>  $payload
+     * @param  bool  $enqueueRecovery  false for a backfill, so importing old carts never queues sends
      */
-    public function upsertCheckout(Shop $shop, array $payload): void
+    public function upsertCheckout(Shop $shop, array $payload, bool $enqueueRecovery = true): void
     {
         $checkoutId = (string) (data_get($payload, 'id') ?? data_get($payload, 'token') ?? '');
         if ($checkoutId === '') {
@@ -71,8 +72,11 @@ class CommerceIngest
 
         $checkout->save();
 
-        // Enqueue cart-recovery sends (guarded internally on open + wa_id).
-        $this->recovery->scheduleForCheckout($shop, $checkout);
+        // Enqueue cart-recovery sends (guarded internally on open + wa_id). Skipped
+        // for a backfill so importing old carts never messages those customers.
+        if ($enqueueRecovery) {
+            $this->recovery->scheduleForCheckout($shop, $checkout);
+        }
     }
 
     /**
