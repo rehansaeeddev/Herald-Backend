@@ -1,0 +1,39 @@
+<?php
+
+namespace Tests\Feature\Commerce;
+
+use App\Jobs\EnqueueCampaignSends;
+use App\Models\Campaign;
+use App\Models\Contact;
+use App\Models\Shop;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class EnqueueCampaignSendsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_it_enqueues_a_row_per_subscriber_without_calling_whatsapp(): void
+    {
+        Http::preventStrayRequests(); // the job only writes rows
+
+        $shop = Shop::factory()->create();
+        Contact::factory()->subscribed()->count(3)->create(['shop_id' => $shop->id]);
+        Contact::factory()->unsubscribed()->create(['shop_id' => $shop->id]);
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id, 'template_name' => 'seasonal_sale']);
+
+        $runAt = now()->addDay()->startOfSecond();
+        (new EnqueueCampaignSends($campaign, $runAt, 'en_US'))->handle();
+
+        $rows = $shop->scheduledSends()->where('campaign_id', $campaign->id)->get();
+        $this->assertCount(3, $rows);
+        $this->assertTrue($rows->every(fn ($r) => $r->status === 'pending' && $r->kind === 'campaign_send' && $r->is_marketing));
+        $this->assertTrue($rows->every(fn ($r) => $r->run_at->equalTo($runAt)));
+        $this->assertTrue($rows->every(fn ($r) => $r->expires_at->equalTo($runAt->copy()->addHours(24))));
+
+        // Idempotent: running again enqueues nobody twice.
+        (new EnqueueCampaignSends($campaign, $runAt, 'en_US'))->handle();
+        $this->assertSame(3, $shop->scheduledSends()->where('campaign_id', $campaign->id)->count());
+    }
+}
