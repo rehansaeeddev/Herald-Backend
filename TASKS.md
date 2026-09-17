@@ -10,12 +10,12 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 |-------|-------|------|--------|
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
-| 2. WhatsApp core & inbox | 10 | 5 | 🟡 In progress |
+| 2. WhatsApp core & inbox | 10 | 6 | 🟡 In progress |
 | 3. Carts, orders, automations, campaigns | 10 | 0 | ⬜ |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **50** | **19** | **0 in progress · 31 to do** |
+| **Total** | **50** | **20** | **0 in progress · 30 to do** |
 
 ---
 
@@ -48,7 +48,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **19.** Inbox: conversation list & threads, start, reply, send media, mark read, resolve, opt-in, the 24-hour reply window
   - [x] **19a.** Read: list + threads (cursor pagination, filters, shop-scoped)
   - [x] **19b.** Write: start, reply, media, mark read, resolve, opt-in, 24-hour window + consent, idempotency
-- [ ] **20.** Media proxy endpoint
+- [x] **20.** Media proxy endpoint — shop-scoped, disk-cached, streamed
 - [ ] **21.** Customer search through Shopify, and filling in contact details from Shopify
 - [ ] **22.** Templates: sync with Meta, create/edit/delete, drafts, submit for review, test send
 - [ ] **23.** Contacts: list & stats, CSV import, consent updates
