@@ -139,6 +139,11 @@ class Shop extends Model
         return $this->hasMany(Contact::class);
     }
 
+    public function contactImports(): HasMany
+    {
+        return $this->hasMany(ContactImport::class);
+    }
+
     public function conversations(): HasMany
     {
         return $this->hasMany(Conversation::class);

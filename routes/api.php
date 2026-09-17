@@ -44,6 +44,9 @@ Route::prefix('herald')
         Route::get('contacts', [ContactController::class, 'index']);
         Route::get('contacts/stats', [ContactController::class, 'stats']);
         Route::post('contacts/consent', [ContactController::class, 'consent']);
+        // Contacts — CSV import (item 23b).
+        Route::post('contacts/import', [ContactController::class, 'import']);
+        Route::get('contacts/imports/{import}', [ContactController::class, 'importStatus']);
 
         // WhatsApp message templates — read (item 22a) + write (item 22b).
         Route::get('templates', [TemplateController::class, 'index']);
