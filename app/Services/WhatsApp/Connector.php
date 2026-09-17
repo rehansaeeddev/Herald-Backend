@@ -6,6 +6,7 @@ use App\Models\Shop;
 use App\Models\WhatsappConnection;
 use App\Services\WhatsApp\Concerns\InteractsWithGraphApi;
 use App\Services\WhatsApp\Exceptions\WhatsAppApiException;
+use App\Services\WhatsApp\Exceptions\WhatsAppForeignToken;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConfigured;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConnected;
 use App\Services\WhatsApp\Exceptions\WhatsAppNumberTaken;
@@ -54,15 +55,31 @@ final class Connector
         ], register: ! $coexistence);
     }
 
-    /** Manual paste of an existing number + token (already registered by the merchant). */
+    /**
+     * Manual paste of an existing number + token (a dev tool). The token must
+     * belong to Herald's Meta app — webhooks follow the token's app, so a token
+     * from another app could send but never receive. Registration is skipped;
+     * onboarding checks the number is already on the Cloud API instead.
+     */
     public function connectManually(Shop $shop, string $phoneNumberId, string $wabaId, string $accessToken): WhatsappConnection
     {
+        try {
+            $info = $this->debugToken($accessToken);
+        } catch (WhatsAppApiException) {
+            throw new WhatsAppForeignToken('This token could not be verified with Meta.');
+        }
+
+        if (! (bool) data_get($info, 'data.is_valid', false)
+            || (string) data_get($info, 'data.app_id', '') !== (string) config('whatsapp.app_id')) {
+            throw new WhatsAppForeignToken('This token belongs to a different Meta app.');
+        }
+
         return $this->store($shop, [
             'connected_via' => 'manual',
             'phone_number_id' => $phoneNumberId,
             'waba_id' => $wabaId,
             'access_token' => $accessToken,
-            'token_expires_at' => $this->tokenExpiry($accessToken),
+            'token_expires_at' => $this->expiryFromDebug($info),
         ], register: false);
     }
 
@@ -201,6 +218,16 @@ final class Connector
                     (string) $connection->registration_pin,
                     (string) $connection->access_token,
                 );
+            } elseif ($connection->connected_via === 'manual' && ! $this->numberOnCloudApi($connection)) {
+                // A pasted number not yet on the Cloud API. Don't register it —
+                // that could break the merchant's number; ask them to do it.
+                $connection->update([
+                    'status' => 'pending',
+                    'status_reason' => 'Register this number in WhatsApp Manager first.',
+                ]);
+                $this->logEvent($connection->shop, 'attention', 'WhatsApp number is not on the Cloud API yet.');
+
+                return $connection->refresh();
             }
 
             $connection->update(['status' => 'connected', 'status_reason' => null]);
@@ -270,9 +297,28 @@ final class Connector
     /** Reads the token's real expiry via debug_token. 0/missing means non-expiring. */
     private function tokenExpiry(string $token): ?Carbon
     {
-        $expiresAt = (int) data_get($this->debugToken($token), 'data.expires_at', 0);
+        return $this->expiryFromDebug($this->debugToken($token));
+    }
+
+    /**
+     * @param  array<string, mixed>  $info
+     */
+    private function expiryFromDebug(array $info): ?Carbon
+    {
+        $expiresAt = (int) data_get($info, 'data.expires_at', 0);
 
         return $expiresAt > 0 ? Carbon::createFromTimestamp($expiresAt) : null;
+    }
+
+    /** Whether the phone number is live on the Cloud API (Meta's platform_type). */
+    private function numberOnCloudApi(WhatsappConnection $connection): bool
+    {
+        $data = $this->graphRequest(fn () => $this->http()->withToken((string) $connection->access_token)->get(
+            $this->graphUrl((string) $connection->phone_number_id),
+            ['fields' => 'platform_type'],
+        ));
+
+        return data_get($data, 'platform_type') === 'CLOUD_API';
     }
 
     /**

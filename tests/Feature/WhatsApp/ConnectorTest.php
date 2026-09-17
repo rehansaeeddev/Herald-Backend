@@ -6,6 +6,7 @@ use App\Models\Shop;
 use App\Models\WhatsappConnection;
 use App\Services\WhatsApp\Connector;
 use App\Services\WhatsApp\Exceptions\WhatsAppApiException;
+use App\Services\WhatsApp\Exceptions\WhatsAppForeignToken;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConfigured;
 use App\Services\WhatsApp\Exceptions\WhatsAppNumberTaken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -36,7 +37,7 @@ class ConnectorTest extends TestCase
 
     private function okDebug(int $expiresAt = 0)
     {
-        return Http::response(['data' => ['is_valid' => true, 'expires_at' => $expiresAt]]);
+        return Http::response(['data' => ['is_valid' => true, 'app_id' => 'APP_ID', 'expires_at' => $expiresAt]]);
     }
 
     public function test_embedded_signup_connects_and_onboards(): void
@@ -150,6 +151,43 @@ class ConnectorTest extends TestCase
         $this->assertSame('connected', $connection->status);
         $this->assertSame('coexistence', $connection->connected_via);
         $this->assertSame('RESOLVED_PHONE', $connection->phone_number_id);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/register'));
+    }
+
+    public function test_manual_connect_rejects_a_token_from_another_app(): void
+    {
+        Http::fake([self::DEBUG => Http::response(['data' => ['is_valid' => true, 'app_id' => 'OTHER_APP', 'expires_at' => 0]])]);
+
+        $this->expectException(WhatsAppForeignToken::class);
+        $this->connector()->connectManually(Shop::factory()->create(), '12345', '67890', 'FOREIGN');
+    }
+
+    public function test_manual_connect_pends_when_number_is_not_on_the_cloud_api(): void
+    {
+        Http::fake([
+            self::DEBUG => $this->okDebug(),
+            'https://graph.facebook.com/v26.0/12345?*' => Http::response(['platform_type' => 'NOT_APPLICABLE']),
+            self::SUBSCRIBE => Http::response(['success' => true]),
+        ]);
+
+        $connection = $this->connector()->connectManually(Shop::factory()->create(), '12345', '67890', 'TOKEN');
+
+        $this->assertSame('pending', $connection->status);
+        $this->assertStringContainsString('Register this number', (string) $connection->status_reason);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/register'));
+    }
+
+    public function test_manual_connect_succeeds_when_number_is_on_the_cloud_api(): void
+    {
+        Http::fake([
+            self::DEBUG => $this->okDebug(),
+            'https://graph.facebook.com/v26.0/12345?*' => Http::response(['platform_type' => 'CLOUD_API']),
+            self::SUBSCRIBE => Http::response(['success' => true]),
+        ]);
+
+        $connection = $this->connector()->connectManually(Shop::factory()->create(), '12345', '67890', 'TOKEN');
+
+        $this->assertSame('connected', $connection->status);
         Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/register'));
     }
 

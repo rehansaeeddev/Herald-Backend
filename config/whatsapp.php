@@ -25,6 +25,11 @@ return [
     // Refresh a stored token when its real expiry is within this many days.
     'refresh_threshold_days' => (int) env('WHATSAPP_REFRESH_THRESHOLD_DAYS', 7),
 
+    // Manual connect is a dev/testing tool (your own test number + Herald's
+    // token). Merchants must use Embedded Signup, because webhooks follow the
+    // app that owns the token. Off by default.
+    'manual_connect_enabled' => (bool) env('WHATSAPP_MANUAL_CONNECT', false),
+
     'http_timeout' => (int) env('WHATSAPP_HTTP_TIMEOUT', 20),
 
     // Hard ceiling for a media download (bytes). Meta's own max is 100 MB.

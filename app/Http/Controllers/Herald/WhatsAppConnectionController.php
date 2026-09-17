@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Shop;
 use App\Services\WhatsApp\Connector;
 use App\Services\WhatsApp\Exceptions\WhatsAppApiException;
+use App\Services\WhatsApp\Exceptions\WhatsAppForeignToken;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConfigured;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConnected;
 use App\Services\WhatsApp\Exceptions\WhatsAppNumberTaken;
@@ -26,8 +27,9 @@ class WhatsAppConnectionController extends Controller
     {
         $data = $request->validate([
             'code' => ['required', 'string'],
-            'phone_number_id' => ['nullable', 'string'],
-            'waba_id' => ['nullable', 'string'],
+            // IDs go straight into Graph URLs — keep them digits only.
+            'phone_number_id' => ['nullable', 'string', 'regex:/^\d+$/', 'max:32'],
+            'waba_id' => ['nullable', 'string', 'regex:/^\d+$/', 'max:32'],
             'coexistence' => ['sometimes', 'boolean'],
         ]);
 
@@ -44,9 +46,14 @@ class WhatsAppConnectionController extends Controller
 
     public function connectManual(Request $request): JsonResponse
     {
+        // Manual connect is a dev tool; merchants use Embedded Signup.
+        if (! config('whatsapp.manual_connect_enabled', false)) {
+            return response()->json(['message' => 'Manual connect is disabled.'], 403);
+        }
+
         $data = $request->validate([
-            'phone_number_id' => ['required', 'string'],
-            'waba_id' => ['required', 'string'],
+            'phone_number_id' => ['required', 'string', 'regex:/^\d+$/', 'max:32'],
+            'waba_id' => ['required', 'string', 'regex:/^\d+$/', 'max:32'],
             'access_token' => ['required', 'string'],
         ]);
 
@@ -85,6 +92,8 @@ class WhatsAppConnectionController extends Controller
             $connection = $action();
         } catch (WhatsAppNumberTaken $e) {
             return response()->json(['message' => $e->getMessage()], 409);
+        } catch (WhatsAppForeignToken $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
         } catch (WhatsAppNotConfigured) {
             return response()->json(['message' => 'WhatsApp is not configured on the server.'], 500);
         } catch (WhatsAppNotConnected $e) {
