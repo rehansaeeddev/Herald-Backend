@@ -221,13 +221,13 @@ class CampaignController extends Controller
             : $shop->templates()->where('name', $name)->where('language', $language)->first();
 
         if ($template === null || $template->status !== TemplateStatus::Approved) {
-            return $this->error('template_not_approved', 422);
+            return $this->error('template_not_approved', 422, ['template' => $name]);
         }
 
         // Every recipient would send with no params — a template that needs a
         // {{variable}} or a media header would fail at Meta for all of them.
         if (! TemplateComponents::paramsComplete($template->send_spec, [])) {
-            return $this->error('template_needs_variables', 422);
+            return $this->error('template_needs_variables', 422, ['template' => $name]);
         }
 
         return null;

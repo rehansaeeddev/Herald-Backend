@@ -129,7 +129,7 @@ class InboxController extends Controller
         } catch (WindowClosed $e) {
             return $this->error('window_closed', 422);
         } catch (TemplateNotApproved $e) {
-            return $this->error('template_not_approved', 422);
+            return $this->error('template_not_approved', 422, ['template' => $data['template'] ?? '']);
         } catch (NotOptedIn $e) {
             return $this->error('not_opted_in', 403);
         } catch (CategoryDisabled $e) {
@@ -161,7 +161,7 @@ class InboxController extends Controller
         } catch (CountryCodeRequired $e) {
             return $this->error('country_code_required', 422);
         } catch (InvalidPhoneNumber $e) {
-            return $this->error('invalid_phone', 422);
+            return $this->error('invalid_phone', 422, ['value' => $e->value ?? '']);
         }
 
         return response()->json(['conversation' => new ConversationResource($conversation)], 201);

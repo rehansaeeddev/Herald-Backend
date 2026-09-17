@@ -210,7 +210,7 @@ class TemplateController extends Controller
         try {
             $wamid = $this->templates->testSend($this->shop($request), $model, $params);
         } catch (TemplateNotApproved $e) {
-            return $this->error('template_not_approved', 422);
+            return $this->error('template_not_approved', 422, ['template' => $model->name]);
         } catch (TemplateParamsIncomplete $e) {
             return $this->error('params_incomplete', 422);
         } catch (NotATestNumber $e) {
@@ -224,7 +224,7 @@ class TemplateController extends Controller
         } catch (CountryCodeRequired $e) {
             return $this->error('country_code_required', 422);
         } catch (InvalidPhoneNumber $e) {
-            return $this->error('invalid_phone', 422);
+            return $this->error('invalid_phone', 422, ['value' => $e->value ?? '']);
         } catch (WhatsAppReauthRequired $e) {
             return $this->error('reauth_required', 409);
         } catch (WhatsAppNotConnected $e) {

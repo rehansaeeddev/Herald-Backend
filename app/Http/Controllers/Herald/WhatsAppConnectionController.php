@@ -124,7 +124,7 @@ class WhatsAppConnectionController extends Controller
             } catch (CountryCodeRequired|InvalidPhoneNumber) {
                 return response()->json([
                     'code' => 'invalid_phone',
-                    'message' => __('errors.invalid_phone'),
+                    'message' => __('errors.invalid_phone', ['value' => $number]),
                 ], 422);
             }
             if (! in_array($e164, $normalized, true)) {
@@ -143,7 +143,7 @@ class WhatsAppConnectionController extends Controller
         try {
             $connection = $action();
         } catch (WhatsAppNumberTaken $e) {
-            return response()->json(['message' => $e->getMessage()], 409);
+            return response()->json(['code' => 'number_taken', 'message' => __('errors.number_taken')], 409);
         } catch (WhatsAppForeignToken $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         } catch (WhatsAppNotConfigured) {
