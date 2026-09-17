@@ -15,7 +15,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **50** | **18** | **0 in progress · 32 to do** |
+| **Total** | **50** | **18** | **1 in progress · 31 to do** |
 
 ---
 
@@ -45,7 +45,9 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **16.** WhatsApp Cloud API client: send text/template/media messages, mark read, upload & download media — client, typed exceptions, test-creds command, tests
 - [x] **17.** Connecting WhatsApp: Meta embedded signup, manual connect, refresh the 60-day token, disconnect — Connector, API endpoints, onboarding lifecycle, daily refresh command, tests
 - [x] **18.** Meta webhook (`/webhooks/whatsapp`): signature check, incoming messages, delivery statuses — GET challenge, HMAC middleware (fail-closed), queued processor (routing, inbound, forward-only statuses), tests
-- [ ] **19.** Inbox: conversation list & threads, start, reply, send media, mark read, resolve, opt-in, the 24-hour reply window
+- [ ] 🟡 **19.** Inbox: conversation list & threads, start, reply, send media, mark read, resolve, opt-in, the 24-hour reply window
+  - [x] **19a.** Read: list + threads (cursor pagination, filters, shop-scoped) — done
+  - [ ] **19b.** Write: start, reply, media, mark read, resolve, opt-in, 24-hour window + consent, idempotency
 - [ ] **20.** Media proxy endpoint
 - [ ] **21.** Customer search through Shopify, and filling in contact details from Shopify
 - [ ] **22.** Templates: sync with Meta, create/edit/delete, drafts, submit for review, test send
