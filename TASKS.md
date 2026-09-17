@@ -11,11 +11,11 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
 | 2. WhatsApp core & inbox | 11 | 11 | ✅ Done |
-| 3. Carts, orders, automations, campaigns | 10 | 9 | 🟡 In progress |
+| 3. Carts, orders, automations, campaigns | 10 | 10 | ✅ Done |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **51** | **34** | **0 in progress · 17 to do** |
+| **Total** | **51** | **35** | **0 in progress · 16 to do** |
 
 ---
 
@@ -59,7 +59,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **24.** Real handling for the GDPR customer webhooks, now that customer data is stored — customers/redact (match by shopify_customer_id/email/phone→wa_id, hard-delete + cascade), customers/data_request (+ `GET /contacts/{id}/export`), shop/redact sweeps import files; audit events + logs are ids-only; import reports mask phones and are pruned after 30 days
 - [x] **25.** STOP/UNSUBSCRIBE keywords: auto-opt-out on inbound STOP/UNSUBSCRIBE (and opt back in with START), from the Meta webhook — `ConsentKeywords` service (exact match, incl. button/interactive replies), keyword-sourced consent + ids-only audit, one-time confirmation (lang file, only on an actual change)
 
-## Phase 3 — Carts, orders, automations, campaigns 🟡
+## Phase 3 — Carts, orders, automations, campaigns ✅
 
 - [x] **26.** Tables: checkouts, orders, automations and their steps, segments, campaigns — migrations, models, factories, schema test; the send queue is `scheduled_sends` (dedupe-unique per shop, `is_marketing`, contact/message FKs, `claimed_at`). GDPR: `customers/redact` (item 24) must also delete that customer's orders and cancel their pending sends — `shopify_customer_id` is on checkouts/orders for that; wiring lands with the order handling
 - [x] **27.** Webhooks: `checkouts/create` & `checkouts/update`; `orders/create`, `orders/paid`, `orders/updated` — queued ingest (CommerceIngest), string→minor-unit money (0/2/3-decimal), out-of-order skip via `shopify_updated_at`, checkout→order recovered-flip (id + token), COD detection, PCD-safe (empty customer fields OK); extended `customers/redact` to delete the customer's checkouts + orders
@@ -68,7 +68,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **30.** Cash-on-delivery (COD) confirmation flow: send the message and handle the reply — `POST /orders/{id}/cod/confirm` sends a template (consent-gated) + sets cod_status=pending; `CodKeywords` (off the inbound webhook) flips the newest pending COD order confirmed/declined on YES/NO (decline wins ties), ids-only audit, one-time ack (`whatsapp.cod_autoreply`). Shared `HandlesInboundKeywords` trait with item 25.
 - [x] **31.** Automations: create, configure, turn on/off, and send automatically when triggered — CRUD + configure + on/off + steps (replace-all in a transaction); `AutomationScheduler` fires `order_placed`/`order_fulfilled` off the order ingest into `scheduled_sends` (step expansion, cumulative delays, dedupe `order:{id}:auto:{id}:{pos}`, `is_marketing` by category, marketing needs a subscribed contact, suppressed on backfill, cancelled order cancels pending); activate guards (`trigger_not_supported` for order_delivered/back_in_stock/tagged_vip — no webhook/data — plus `not_configured`, `template_not_approved`). cart_abandoned stays on item 29
 - [x] **32.** Segments: create, delete, work out which contacts belong to each — CRUD (`SegmentController`: index/store/show/members/destroy, shop-scoped) + `SegmentMembers::query(Shop, ?Segment): Builder` — the shared contract campaigns use — returning the shop's subscribed contacts matching `criteria` (`min_orders`/`min_spend_cents`/`tag` via `whereJsonContains`; null segment = all subscribed), `cached_count` recomputed on read; system segments can't be deleted (422)
-- [ ] **33.** Campaigns: create, send now, schedule — a contact opt-out (item 25) must cancel that contact's pending/scheduled marketing sends (campaigns + automations)
+- [x] **33.** Campaigns: create, send now, schedule — a contact opt-out (item 25) must cancel that contact's pending/scheduled marketing sends (campaigns + automations) — `CampaignController` (index/store/show/send/schedule/cancel/destroy, shop-scoped); sending dispatches `EnqueueCampaignSends` (queued, chunked) which writes one `scheduled_sends` row per `SegmentMembers` recipient (dedupe `campaign:{id}:{contact}`, is_marketing=true, `run_at` now/scheduled_at, `expires_at`), drained by item 34's worker — never sends directly; only approved templates (422 template_not_approved); sent/delivered/replied counts computed live from linked messages. Opt-out cancellation is handled by item 34's `ConsentKeywords`→`SendQueue::cancelPendingMarketing`
 - [x] **34.** Laravel queue & scheduler to replace the Node poller, so no message goes out twice — `SendQueue` (drained every minute by `herald:process-scheduled-sends`) claims due rows safely (row lock + `claimed_at`, 15-min stale reclaim, batches of 25 up to ~50s) and sends through the Inbox; stable `last_error` codes (`expired`/`cart_recovered`/`consent_withdrawn`/`reauth_required`/`not_connected`/`quiet_hours`/`ambiguous_timeout`/`send_failed`); `client_message_id ss:{id}:{attempts}` idempotency (no double-send after a stale reclaim); backoff 5/15/45 then failed, a timeout never retried; success stamps `message_id`, checkout `contacted_at`, automation counters; opt-out cancels pending marketing; new nullable `expires_at` (run_at + 24h). Scheduler `withoutOverlapping(10)->onOneServer()`
   - Right before each send, re-check the cart status (still open/not recovered), the contact's consent, and the connection status — don't send on stale state
   - Respect quiet hours by POSTPONING sends (reschedule `run_at`), never dropping them
