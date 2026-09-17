@@ -9,13 +9,13 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | Phase | Items | Done | Status |
 |-------|-------|------|--------|
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
-| 1. Shopify auth | 10 | 9 | 🟡 Almost done (1 in progress) |
+| 1. Shopify auth | 10 | 10 | ✅ Done |
 | 2. WhatsApp core & inbox | 10 | 0 | ⬜ Next |
 | 3. Carts, orders, automations, campaigns | 10 | 0 | ⬜ |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **50** | **13** | **1 in progress · 36 to do** |
+| **Total** | **50** | **14** | **0 in progress · 36 to do** |
 
 ---
 
@@ -26,7 +26,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **3.** Installed PHP 8.5 and Composer on the Mac
 - [x] **4.** Created the Laravel 13 project and added `firebase/php-jwt`
 
-## Phase 1 — Shopify auth 🟡
+## Phase 1 — Shopify auth ✅
 
 - [x] **5.** Shopify settings in `config/shopify.php` and `.env`
 - [x] **6.** `shops` table with encrypted tokens
@@ -36,7 +36,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **10.** Webhooks: uninstall, scopes update, and the 3 GDPR webhooks
 - [x] **11.** Embedded page shell with the frame security header
 - [x] **12.** 56 tests passing, both in the workspace and on the Mac
-- [ ] 🟡 **13.** Test inside the real Shopify admin — *in progress*
+- [x] **13.** Test inside the real Shopify admin — verified on oveelab.myshopify.com (session-token auth + token exchange work end to end)
 - [x] **14.** `git init` + first commit; stopped tests writing to `storage/logs/laravel.log`
 
 ## Phase 2 — WhatsApp core & inbox ⬜
