@@ -114,6 +114,11 @@ class ContactImporterTest extends TestCase
         $this->assertContains('duplicate_in_file', $reasons);
         $this->assertContains('invalid_phone', $reasons);
         $this->assertContains('missing_phone', $reasons);
+
+        // The report masks the phone — no full number is stored.
+        $dupe = collect($import->report)->firstWhere('reason', 'duplicate_in_file');
+        $this->assertStringContainsString('•', $dupe['value']);
+        $this->assertStringNotContainsString('923001234567', json_encode($import->report));
     }
 
     public function test_unsubscribe_directive_suppresses_regardless_of_confirmation(): void

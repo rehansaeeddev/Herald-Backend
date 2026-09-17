@@ -186,7 +186,9 @@ class TemplateWriteTest extends TestCase
         $this->assertDatabaseHas('activity_events', ['shop_id' => $shop->id, 'category' => 'system']);
         $event = $shop->activityEvents()->latest('id')->first();
         $this->assertSame('template_test_send', $event->meta['type']);
-        $this->assertSame('923001234567', $event->meta['to']);
+        // Recipient is masked — the full number is never stored in the audit log.
+        $this->assertSame('923•••4567', $event->meta['to']);
+        $this->assertStringNotContainsString('923001234567', json_encode($event->meta));
     }
 
     public function test_test_send_refuses_a_number_not_in_the_saved_list(): void

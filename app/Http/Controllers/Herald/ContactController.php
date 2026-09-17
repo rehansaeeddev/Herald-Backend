@@ -139,6 +139,37 @@ class ContactController extends Controller
     }
 
     /**
+     * GET /api/herald/contacts/{contact}/export — the full data held for one
+     * contact (contact + conversations + messages). Lets a merchant fulfil a
+     * Shopify customers/data_request. Shop-scoped.
+     */
+    public function export(Request $request, string $contact): JsonResponse
+    {
+        $model = $this->shop($request)->contacts()->findOrFail($contact);
+        $conversations = $model->conversations()->with('messages')->get();
+
+        return response()->json([
+            'contact' => new ContactResource($model),
+            'conversations' => $conversations->map(fn ($conversation) => [
+                'id' => $conversation->id,
+                'status' => $conversation->status,
+                'last_message_at' => $conversation->last_message_at?->toIso8601String(),
+                'messages' => $conversation->messages->map(fn ($message) => [
+                    'id' => $message->id,
+                    'direction' => $message->direction,
+                    'type' => $message->type,
+                    'body' => $message->body,
+                    'media_id' => $message->media_id,
+                    'media_mime' => $message->media_mime,
+                    'status' => $message->status,
+                    'sent_at' => $message->sent_at?->toIso8601String(),
+                    'created_at' => $message->created_at?->toIso8601String(),
+                ])->all(),
+            ])->all(),
+        ]);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function importPayload(ContactImport $import): array

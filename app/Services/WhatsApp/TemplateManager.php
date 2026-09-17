@@ -13,6 +13,7 @@ use App\Services\WhatsApp\Exceptions\TemplateParamsIncomplete;
 use App\Services\WhatsApp\Exceptions\TemplateShared;
 use App\Services\WhatsApp\Exceptions\TestSendThrottled;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConnected;
+use App\Support\PhoneMask;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
@@ -327,15 +328,15 @@ class TemplateManager
             'last_used_at' => now(),
         ])->save();
 
-        // Audit every test send (to a saved test number, by construction).
+        // Audit every test send. The recipient is masked — no full number is stored.
         $shop->activityEvents()->create([
             'category' => 'system',
             'tone' => 'info',
-            'text' => "Test message sent from “{$template->name}” to {$recipient}.",
+            'text' => "Test message sent from template “{$template->name}”.",
             'meta' => [
                 'type' => 'template_test_send',
                 'template' => $template->name,
-                'to' => $recipient,
+                'to' => PhoneMask::mask($recipient),
                 'wamid' => $wamid,
             ],
         ]);

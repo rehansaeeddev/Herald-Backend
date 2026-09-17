@@ -10,6 +10,7 @@ use App\Services\Contacts\Exceptions\NoPhoneColumn;
 use App\Services\WhatsApp\Exceptions\CountryCodeRequired;
 use App\Services\WhatsApp\Exceptions\InvalidPhoneNumber;
 use App\Services\WhatsApp\PhoneNumber;
+use App\Support\PhoneMask;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -272,6 +273,7 @@ class ContactImporter
             return;
         }
 
-        $report[] = ['row' => $line, 'reason' => $reason ?? 'invalid_phone', 'value' => $value];
+        // Never persist a full number in the report — mask it.
+        $report[] = ['row' => $line, 'reason' => $reason ?? 'invalid_phone', 'value' => PhoneMask::mask($value)];
     }
 }

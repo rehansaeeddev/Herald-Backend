@@ -214,10 +214,12 @@ class Inbox
             'opt_in_at' => $optIn ? now() : null,
         ])->save();
 
+        // Audit trail carries ids only — never a customer's name or number.
         $shop->activityEvents()->create([
             'category' => 'system',
             'tone' => 'info',
-            'text' => ($optIn ? 'Opted in: ' : 'Opted out: ').($contact->name ?? $contact->wa_id),
+            'text' => $optIn ? 'Contact opted in.' : 'Contact opted out.',
+            'meta' => ['type' => 'consent', 'contact_id' => $contact->id, 'consent' => $optIn ? 'subscribed' : 'unsubscribed'],
         ]);
 
         return $contact;
