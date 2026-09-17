@@ -6,6 +6,7 @@ use App\Http\Controllers\Herald\ContactController;
 use App\Http\Controllers\Herald\CustomerController;
 use App\Http\Controllers\Herald\InboxController;
 use App\Http\Controllers\Herald\MediaController;
+use App\Http\Controllers\Herald\OrderController;
 use App\Http\Controllers\Herald\ShopController;
 use App\Http\Controllers\Herald\TemplateController;
 use App\Http\Controllers\Herald\WhatsAppConnectionController;
@@ -47,6 +48,10 @@ Route::prefix('herald')
 
         // One-time carts + orders backfill from Shopify (item 28).
         Route::post('commerce/backfill', [CommerceController::class, 'backfill']);
+
+        // Cash-on-delivery confirmation send (item 30). The YES/NO reply is
+        // handled off the inbound webhook.
+        Route::post('orders/{order}/cod/confirm', [OrderController::class, 'codConfirm']);
 
         // Contacts — list, stats, bulk consent (item 23a).
         Route::get('contacts', [ContactController::class, 'index']);

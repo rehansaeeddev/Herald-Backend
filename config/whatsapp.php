@@ -39,6 +39,9 @@ return [
     // contact's consent (item 25). Only fires on an actual change.
     'consent_autoreply' => (bool) env('WHATSAPP_CONSENT_AUTOREPLY', true),
 
+    // Auto-reply acknowledging a COD YES/NO reply (item 30). Only on a change.
+    'cod_autoreply' => (bool) env('WHATSAPP_COD_AUTOREPLY', true),
+
     // Hard ceiling for a media download (bytes). Meta's own max is 100 MB.
     'max_media_bytes' => (int) env('WHATSAPP_MAX_MEDIA_BYTES', 100 * 1024 * 1024),
 

@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\TemplateStatus;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
+use App\Services\WhatsApp\CodKeywords;
 use App\Services\WhatsApp\ConsentKeywords;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -163,10 +164,10 @@ class ProcessWhatsAppWebhook implements ShouldQueue
 
         // Opt-out/opt-in keywords (STOP / UNSUBSCRIBE / START …) — item 25.
         app(ConsentKeywords::class)->apply($shop, $conversation, $contact, $connection, $body);
+        // COD confirmation replies (YES / NO) — item 30.
+        app(CodKeywords::class)->apply($shop, $conversation, $contact, $connection, $body);
 
-        // Hook points for later items:
-        //  - COD confirmation replies (item 29)
-        //  - AI auto-replies (Phase 5)
+        // Hook point: AI auto-replies (Phase 5).
     }
 
     /**
