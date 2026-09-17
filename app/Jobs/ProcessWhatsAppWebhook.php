@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Enums\TemplateStatus;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
 use Illuminate\Bus\Queueable;
@@ -40,6 +41,14 @@ class ProcessWhatsAppWebhook implements ShouldQueue
 
         foreach ($this->payload['entry'] ?? [] as $entry) {
             foreach ($entry['changes'] ?? [] as $change) {
+                // Template review status flips are WABA-scoped (entry.id is the
+                // WABA) and carry no phone metadata — route them separately.
+                if (data_get($change, 'field') === 'message_template_status_update') {
+                    $this->handleTemplateStatus((string) data_get($entry, 'id', ''), (array) ($change['value'] ?? []));
+
+                    continue;
+                }
+
                 $needsRetry = $this->handleChange($change['value'] ?? []) || $needsRetry;
             }
         }
@@ -153,6 +162,70 @@ class ProcessWhatsAppWebhook implements ShouldQueue
         //  - opt-out keywords (STOP / UNSUBSCRIBE) -> consent update
         //  - COD confirmation replies (item 29)
         //  - AI auto-replies (Phase 5)
+    }
+
+    /**
+     * Meta's message_template_status_update webhook — an instant review-status
+     * flip for one template. WABA-scoped (entry.id is the WABA id), so it updates
+     * every connected shop that shares the account. A template we haven't synced
+     * yet is ignored; the next sync will pick it up.
+     *
+     * @param  array<string, mixed>  $value
+     */
+    private function handleTemplateStatus(string $wabaId, array $value): void
+    {
+        $event = (string) data_get($value, 'event', '');
+        if ($wabaId === '' || $event === '') {
+            return;
+        }
+
+        $status = TemplateStatus::fromMeta($event);
+        $name = (string) data_get($value, 'message_template_name', '');
+        $language = (string) data_get($value, 'message_template_language', '');
+
+        $metaId = data_get($value, 'message_template_id');
+        $metaId = ($metaId !== null && $metaId !== '') ? (string) $metaId : null;
+
+        $reason = data_get($value, 'reason');
+        $reason = (is_string($reason) && $reason !== '' && strtolower($reason) !== 'none') ? $reason : null;
+
+        WhatsappConnection::query()
+            ->where('waba_id', $wabaId)
+            ->where('status', 'connected')
+            ->with('shop')
+            ->get()
+            ->each(function (WhatsappConnection $connection) use ($status, $name, $language, $metaId, $reason): void {
+                $shop = $connection->shop;
+                if ($shop === null) {
+                    return;
+                }
+
+                $template = null;
+                if ($metaId !== null) {
+                    $template = $shop->templates()->where('meta_template_id', $metaId)->first();
+                }
+                if ($template === null && $name !== '') {
+                    $query = $shop->templates()->where('name', $name);
+                    if ($language !== '') {
+                        $query->where('language', $language);
+                    }
+                    $template = $query->first();
+                }
+                if ($template === null) {
+                    return;
+                }
+
+                $template->status = $status;
+                if ($status === TemplateStatus::Approved) {
+                    $template->rejection_reason = null;
+                } elseif ($reason !== null) {
+                    $template->rejection_reason = $reason;
+                }
+                if ($metaId !== null && blank($template->meta_template_id)) {
+                    $template->meta_template_id = $metaId;
+                }
+                $template->save();
+            });
     }
 
     /**

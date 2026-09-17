@@ -311,7 +311,7 @@ class Inbox
     private function assertTemplateAllowed(Shop $shop, WhatsappConnection $connection, Contact $contact, string $name, string $language): void
     {
         $template = $shop->templates()->where('name', $name)->where('language', $language)->first();
-        if ($template === null || $template->status !== 'approved') {
+        if ($template === null || ! $template->status->canSend()) {
             throw new TemplateNotApproved("Template '{$name}' ({$language}) is not approved for this shop.");
         }
 

@@ -4,6 +4,7 @@ use App\Http\Controllers\Herald\CustomerController;
 use App\Http\Controllers\Herald\InboxController;
 use App\Http\Controllers\Herald\MediaController;
 use App\Http\Controllers\Herald\ShopController;
+use App\Http\Controllers\Herald\TemplateController;
 use App\Http\Controllers\Herald\WhatsAppConnectionController;
 use Illuminate\Support\Facades\Route;
 
@@ -37,6 +38,11 @@ Route::prefix('herald')
 
         // Shopify customer search (item 21).
         Route::get('customers/search', [CustomerController::class, 'search']);
+
+        // WhatsApp message templates — read side (item 22a).
+        Route::get('templates', [TemplateController::class, 'index']);
+        Route::post('templates/sync', [TemplateController::class, 'sync']);
+        Route::get('templates/{template}', [TemplateController::class, 'show']);
 
         Route::get('whatsapp/connection', [WhatsAppConnectionController::class, 'show']);
         Route::post('whatsapp/connect/embedded', [WhatsAppConnectionController::class, 'connectEmbedded']);

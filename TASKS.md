@@ -10,12 +10,12 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 |-------|-------|------|--------|
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
-| 2. WhatsApp core & inbox | 10 | 7 | 🟡 In progress |
+| 2. WhatsApp core & inbox | 10 | 7 | 🟡 In progress (22a done) |
 | 3. Carts, orders, automations, campaigns | 10 | 0 | ⬜ |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **50** | **21** | **0 in progress · 29 to do** |
+| **Total** | **50** | **21** | **1 in progress · 28 to do** |
 
 ---
 
@@ -50,7 +50,9 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
   - [x] **19b.** Write: start, reply, media, mark read, resolve, opt-in, 24-hour window + consent, idempotency
 - [x] **20.** Media proxy endpoint — shop-scoped, disk-cached, streamed
 - [x] **21.** Customer search through Shopify, and filling in contact details from Shopify — search endpoint + EnrichContact job (best-effort, PCD-graceful)
-- [ ] **22.** Templates: sync with Meta, create/edit/delete, drafts, submit for review, test send
+- [ ] 🟡 **22.** Templates: sync with Meta, create/edit/delete, drafts, submit for review, test send
+  - [x] **22a.** Sync & read: WABA-scoped Meta sync (paging, cross-shop upsert, prune), `components` column, `TemplateStatus` enum, list/show endpoints, `whatsapp:sync-templates` command, `message_template_status_update` webhook
+  - [ ] **22b.** Write & test-send: create/edit/delete, local drafts, submit for review, test send (positional-variable conversion, param validation)
 - [ ] **23.** Contacts: list & stats, CSV import, consent updates
 - [ ] **24.** Real handling for the GDPR customer webhooks, now that customer data is stored
 
