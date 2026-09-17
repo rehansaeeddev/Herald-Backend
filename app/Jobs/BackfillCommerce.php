@@ -42,7 +42,7 @@ class BackfillCommerce implements ShouldQueue
         }
 
         $orders = $this->paginate($shop, $api, self::ORDERS_QUERY, 'orders',
-            fn (array $node) => $ingest->upsertOrder($shop, $this->mapOrder($node)));
+            fn (array $node) => $ingest->upsertOrder($shop, $this->mapOrder($node), fireAutomations: false));
 
         $checkouts = $this->paginate($shop, $api, self::ABANDONED_QUERY, 'abandonedCheckouts',
             fn (array $node) => $ingest->upsertCheckout($shop, $this->mapCheckout($node), enqueueRecovery: false));
@@ -89,7 +89,7 @@ class BackfillCommerce implements ShouldQueue
 
     /**
      * @param  array<string, mixed>  $node
-     * @return array<string, mixed>  webhook/REST-shaped, for CommerceIngest::upsertOrder
+     * @return array<string, mixed> webhook/REST-shaped, for CommerceIngest::upsertOrder
      */
     private function mapOrder(array $node): array
     {
@@ -113,7 +113,7 @@ class BackfillCommerce implements ShouldQueue
 
     /**
      * @param  array<string, mixed>  $node
-     * @return array<string, mixed>  for CommerceIngest::upsertCheckout
+     * @return array<string, mixed> for CommerceIngest::upsertCheckout
      */
     private function mapCheckout(array $node): array
     {

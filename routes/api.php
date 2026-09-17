@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Herald\AutomationController;
 use App\Http\Controllers\Herald\CheckoutController;
 use App\Http\Controllers\Herald\CommerceController;
 use App\Http\Controllers\Herald\ContactController;
@@ -52,6 +53,16 @@ Route::prefix('herald')
         // Cash-on-delivery confirmation send (item 30). The YES/NO reply is
         // handled off the inbound webhook.
         Route::post('orders/{order}/cod/confirm', [OrderController::class, 'codConfirm']);
+
+        // Automations — CRUD, configure, turn on/off, steps (item 31). Sends are
+        // enqueued by AutomationScheduler off the order ingest, not from here.
+        Route::get('automations', [AutomationController::class, 'index']);
+        Route::post('automations', [AutomationController::class, 'store']);
+        Route::get('automations/{automation}', [AutomationController::class, 'show']);
+        Route::match(['put', 'patch'], 'automations/{automation}', [AutomationController::class, 'update']);
+        Route::post('automations/{automation}/activate', [AutomationController::class, 'activate']);
+        Route::post('automations/{automation}/pause', [AutomationController::class, 'pause']);
+        Route::delete('automations/{automation}', [AutomationController::class, 'destroy']);
 
         // Contacts — list, stats, bulk consent (item 23a).
         Route::get('contacts', [ContactController::class, 'index']);

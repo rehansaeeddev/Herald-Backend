@@ -3,6 +3,7 @@
 namespace App\Services\Shopify;
 
 use App\Models\Shop;
+use App\Services\Commerce\AutomationScheduler;
 use App\Services\Commerce\RecoveryScheduler;
 use App\Services\WhatsApp\Exceptions\CountryCodeRequired;
 use App\Services\WhatsApp\Exceptions\InvalidPhoneNumber;
@@ -25,6 +26,7 @@ class CommerceIngest
     public function __construct(
         private readonly PhoneNumber $phoneNumber,
         private readonly RecoveryScheduler $recovery,
+        private readonly AutomationScheduler $automations,
     ) {}
 
     /**
@@ -81,8 +83,9 @@ class CommerceIngest
 
     /**
      * @param  array<string, mixed>  $payload
+     * @param  bool  $fireAutomations  false for a backfill, so importing old orders never queues sends
      */
-    public function upsertOrder(Shop $shop, array $payload): void
+    public function upsertOrder(Shop $shop, array $payload, bool $fireAutomations = true): void
     {
         $orderId = (string) (data_get($payload, 'id') ?? '');
         if ($orderId === '') {
@@ -90,6 +93,10 @@ class CommerceIngest
         }
 
         $order = $shop->orders()->firstOrNew(['order_id' => $orderId]);
+
+        // Captured before fill() to drive the order-based automation triggers.
+        $wasNew = ! $order->exists;
+        $previousFulfillment = $order->fulfillment_status;
 
         $updatedAt = $this->date(data_get($payload, 'updated_at'));
         if ($this->isStale($order->shopify_updated_at, $updatedAt)) {
@@ -128,6 +135,17 @@ class CommerceIngest
             $this->stringOrNull(data_get($payload, 'checkout_id')),
             $this->stringOrNull(data_get($payload, 'checkout_token')),
         ]);
+
+        // Order-based automations (item 31). Suppressed for a backfill so
+        // importing old orders never messages those customers.
+        if ($fireAutomations) {
+            if (filled(data_get($payload, 'cancelled_at'))) {
+                // A cancelled order stops any sends that haven't gone out yet.
+                $this->automations->cancelForOrder($shop, $orderId);
+            } else {
+                $this->automations->fireOrderTriggers($shop, $order, $wasNew, $previousFulfillment);
+            }
+        }
     }
 
     /**
@@ -251,7 +269,7 @@ class CommerceIngest
 
         try {
             return $this->phoneNumber->normalize($shop, $phone);
-        } catch (CountryCodeRequired | InvalidPhoneNumber) {
+        } catch (CountryCodeRequired|InvalidPhoneNumber) {
             return null; // messy/absent Shopify phones must never fail the webhook
         }
     }
