@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Herald\AutomationController;
+use App\Http\Controllers\Herald\CampaignController;
 use App\Http\Controllers\Herald\CheckoutController;
 use App\Http\Controllers\Herald\CommerceController;
 use App\Http\Controllers\Herald\ContactController;
@@ -63,6 +64,17 @@ Route::prefix('herald')
         Route::post('automations/{automation}/activate', [AutomationController::class, 'activate']);
         Route::post('automations/{automation}/pause', [AutomationController::class, 'pause']);
         Route::delete('automations/{automation}', [AutomationController::class, 'destroy']);
+
+        // Campaigns — one-off broadcasts to a segment (item 33). Create/send/
+        // schedule/cancel/delete. Sending only ENQUEUES scheduled_sends (via a
+        // queued fan-out job); the SendQueue worker (item 34) does the sending.
+        Route::get('campaigns', [CampaignController::class, 'index']);
+        Route::post('campaigns', [CampaignController::class, 'store']);
+        Route::get('campaigns/{campaign}', [CampaignController::class, 'show']);
+        Route::post('campaigns/{campaign}/send', [CampaignController::class, 'send']);
+        Route::post('campaigns/{campaign}/schedule', [CampaignController::class, 'schedule']);
+        Route::post('campaigns/{campaign}/cancel', [CampaignController::class, 'cancel']);
+        Route::delete('campaigns/{campaign}', [CampaignController::class, 'destroy']);
 
         // Contacts — list, stats, bulk consent (item 23a).
         Route::get('contacts', [ContactController::class, 'index']);
