@@ -11,11 +11,11 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
 | 2. WhatsApp core & inbox | 11 | 11 | ✅ Done |
-| 3. Carts, orders, automations, campaigns | 10 | 8 | 🟡 In progress |
+| 3. Carts, orders, automations, campaigns | 10 | 9 | 🟡 In progress |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **51** | **33** | **0 in progress · 18 to do** |
+| **Total** | **51** | **34** | **0 in progress · 17 to do** |
 
 ---
 
@@ -72,7 +72,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **34.** Laravel queue & scheduler to replace the Node poller, so no message goes out twice — `SendQueue` (drained every minute by `herald:process-scheduled-sends`) claims due rows safely (row lock + `claimed_at`, 15-min stale reclaim, batches of 25 up to ~50s) and sends through the Inbox; stable `last_error` codes (`expired`/`cart_recovered`/`consent_withdrawn`/`reauth_required`/`not_connected`/`quiet_hours`/`ambiguous_timeout`/`send_failed`); `client_message_id ss:{id}:{attempts}` idempotency (no double-send after a stale reclaim); backoff 5/15/45 then failed, a timeout never retried; success stamps `message_id`, checkout `contacted_at`, automation counters; opt-out cancels pending marketing; new nullable `expires_at` (run_at + 24h). Scheduler `withoutOverlapping(10)->onOneServer()`
   - Right before each send, re-check the cart status (still open/not recovered), the contact's consent, and the connection status — don't send on stale state
   - Respect quiet hours by POSTPONING sends (reschedule `run_at`), never dropping them
-- [ ] **35.** Data for the dashboard and activity feed
+- [x] **35.** Data for the dashboard and activity feed — `GET /dashboard/metrics?from&to` (range-filtered, grouped SQL): conversations+unread, contacts by consent, carts recovered + recovery revenue, COD pending/confirmed/declined, messages sent/delivered/read/failed; `GET /activity?cursor&category` — cursor-paginated activity feed, category-filtered, ids-only (no PII). Bad range/category → `{code,message,field}` 422
 
 ## Phase 4 — React frontend on Laravel ⬜
 
