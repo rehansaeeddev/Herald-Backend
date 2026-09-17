@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Herald\InboxController;
 use App\Http\Controllers\Herald\ShopController;
 use App\Http\Controllers\Herald\WhatsAppConnectionController;
 use Illuminate\Support\Facades\Route;
@@ -18,6 +19,10 @@ Route::prefix('herald')
     ->middleware('shopify.session')
     ->group(function () {
         Route::get('shop', [ShopController::class, 'show']);
+
+        // Inbox — read side (item 19a).
+        Route::get('conversations', [InboxController::class, 'index']);
+        Route::get('conversations/{conversation}', [InboxController::class, 'show']);
 
         Route::get('whatsapp/connection', [WhatsAppConnectionController::class, 'show']);
         Route::post('whatsapp/connect/embedded', [WhatsAppConnectionController::class, 'connectEmbedded']);

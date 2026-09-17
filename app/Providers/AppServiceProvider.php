@@ -25,6 +25,12 @@ class AppServiceProvider extends ServiceProvider
         // (prevention stays on everywhere so the production handler can fire).
         Model::preventLazyLoading();
         Model::handleLazyLoadingViolationUsing(function (Model $model, string $relation): void {
+            // Keep Laravel's exemption: a freshly-created or unsaved model isn't
+            // an N+1 — only relations pulled lazily on queried rows are.
+            if (! $model->exists || $model->wasRecentlyCreated) {
+                return;
+            }
+
             if (app()->isProduction()) {
                 logger()->warning('Lazy loaded ['.$relation.'] on ['.$model::class.'].');
 
