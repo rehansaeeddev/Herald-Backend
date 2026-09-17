@@ -4,9 +4,14 @@ namespace App\Services\WhatsApp;
 
 use App\Enums\TemplateStatus;
 use App\Models\Shop;
+use App\Models\Template;
 use App\Models\WhatsappConnection;
 use App\Services\WhatsApp\Concerns\InteractsWithGraphApi;
+use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
+use App\Services\WhatsApp\Exceptions\TemplateParamsIncomplete;
+use App\Services\WhatsApp\Exceptions\TemplateShared;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConnected;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 
@@ -23,6 +28,11 @@ use Illuminate\Support\Facades\Http;
 class TemplateManager
 {
     use InteractsWithGraphApi;
+
+    public function __construct(
+        private readonly CloudApi $cloudApi,
+        private readonly PhoneNumber $phoneNumber,
+    ) {}
 
     /**
      * Pull the WABA's templates from Meta and upsert them into every shop that
@@ -165,5 +175,205 @@ class TemplateManager
         }
 
         return $row;
+    }
+
+    // ---- Write side (item 22b) ---------------------------------------------
+
+    /**
+     * Save a local draft (create or update). No Meta call — drafts live only in
+     * our table and keep their named {{variables}} until submitted.
+     *
+     * @param  array<string, mixed>  $input
+     */
+    public function saveDraft(Shop $shop, array $input, ?Template $existing = null): Template
+    {
+        $attributes = [
+            'name' => (string) $input['name'],
+            'category' => (string) $input['category'],
+            'language' => (string) $input['language'],
+            'status' => TemplateStatus::Draft,
+            'body' => (string) $input['body'],
+            'components' => TemplateComponents::buildComponents($input, positional: false),
+        ];
+
+        if ($existing !== null) {
+            $existing->update($attributes);
+
+            return $existing;
+        }
+
+        return $shop->templates()->create($attributes);
+    }
+
+    /**
+     * Submit a template for review. A draft (no meta id) is created on Meta; an
+     * existing synced template is edited. Both resubmit and land in_review; the
+     * row id is preserved so the caller keeps its reference.
+     *
+     * @param  array<string, mixed>  $input
+     *
+     * @throws WhatsAppNotConnected|Exceptions\WhatsAppReauthRequired|Exceptions\WhatsAppApiException
+     */
+    public function submit(Shop $shop, Template $template, array $input): Template
+    {
+        $connection = $this->manageableConnection($shop);
+        $components = TemplateComponents::buildComponents($input, positional: true);
+
+        if (filled($template->meta_template_id)) {
+            // Name and language are immutable on Meta; only category + components.
+            $this->editMeta($connection, (string) $template->meta_template_id, (string) $input['category'], $components);
+            $metaId = (string) $template->meta_template_id;
+        } else {
+            $metaId = $this->createMeta($connection, $input, $components);
+        }
+
+        $template->update([
+            'name' => (string) $input['name'],
+            'category' => (string) $input['category'],
+            'language' => (string) $input['language'],
+            'status' => TemplateStatus::InReview,
+            'body' => TemplateComponents::bodyText($components),
+            'components' => $components,
+            'meta_template_id' => $metaId,
+            'rejection_reason' => null,
+        ]);
+
+        return $template;
+    }
+
+    /**
+     * Delete a template. A draft is just dropped locally. A synced one is deleted
+     * on Meta — which removes it for EVERY shop on the WABA (Meta deletes by
+     * name), so we refuse unless confirmed when another shop still uses it, then
+     * drop the row for every sharing shop.
+     *
+     * @throws TemplateShared|WhatsAppNotConnected
+     */
+    public function delete(Shop $shop, Template $template, bool $confirm = false): void
+    {
+        if (blank($template->meta_template_id)) {
+            $template->delete();
+
+            return;
+        }
+
+        $connection = $this->manageableConnection($shop);
+        $waba = (string) $connection->waba_id;
+        $name = (string) $template->name;
+
+        $otherShops = $this->otherShopsUsing($waba, (int) $shop->id, $name);
+        if ($otherShops !== [] && ! $confirm) {
+            throw new TemplateShared($otherShops);
+        }
+
+        $this->deleteMeta($connection, $name);
+
+        // Gone on Meta for the whole account → drop every sharing shop's row.
+        Template::query()
+            ->whereHas('shop.whatsappConnection', fn ($q) => $q->where('waba_id', $waba))
+            ->where('name', $name)
+            ->delete();
+    }
+
+    /**
+     * Send a test message from an approved template. Params are validated against
+     * the template's send_spec so we never send params that don't match it.
+     *
+     * @param  array<string, mixed>  $params  {to, header_media?, header_text?, body?:{var:val}, buttons?:{index:val}}
+     * @return string  the sent message's wamid
+     *
+     * @throws TemplateNotApproved|TemplateParamsIncomplete|WhatsAppNotConnected
+     */
+    public function testSend(Shop $shop, Template $template, array $params): string
+    {
+        $connection = $this->manageableConnection($shop);
+
+        if (! ($template->status?->canSend() ?? false)) {
+            throw new TemplateNotApproved("Template '{$template->name}' is not approved for this shop.");
+        }
+
+        $recipient = $this->phoneNumber->normalize($shop, (string) ($params['to'] ?? ''));
+
+        $spec = $template->send_spec;
+        if (! TemplateComponents::paramsComplete($spec, $params)) {
+            throw new TemplateParamsIncomplete('Fill in every value the template needs before sending.');
+        }
+
+        $wamid = $this->cloudApi->sendTemplate(
+            $connection,
+            $recipient,
+            (string) $template->name,
+            (string) $template->language,
+            TemplateComponents::buildSendComponents($spec, $params),
+        );
+
+        $template->forceFill([
+            'sends_count' => (int) $template->sends_count + 1,
+            'last_used_at' => now(),
+        ])->save();
+
+        return $wamid;
+    }
+
+    /** POST /{waba}/message_templates — submit a new template for review. */
+    private function createMeta(WhatsappConnection $connection, array $input, array $components): string
+    {
+        $data = $this->graphRequest(fn () => $this->client($connection)
+            ->post($this->graphUrl($connection->waba_id.'/message_templates'), [
+                'name' => trim((string) $input['name']),
+                'language' => (string) $input['language'],
+                'category' => strtoupper((string) $input['category']),
+                'components' => $components,
+            ]));
+
+        return (string) ($data['id'] ?? '');
+    }
+
+    /** POST /{template-id} — edit an existing template (resubmits for review). */
+    private function editMeta(WhatsappConnection $connection, string $metaId, string $category, array $components): void
+    {
+        $this->graphRequest(fn () => $this->client($connection)
+            ->post($this->graphUrl($metaId), [
+                'category' => strtoupper($category),
+                'components' => $components,
+            ]));
+    }
+
+    /** DELETE /{waba}/message_templates?name= — removes every language. */
+    private function deleteMeta(WhatsappConnection $connection, string $name): void
+    {
+        $this->graphRequest(fn () => $this->client($connection)
+            ->delete($this->graphUrl($connection->waba_id.'/message_templates').'?name='.urlencode($name)));
+    }
+
+    /**
+     * Domains of OTHER connected shops on the WABA that have this template — the
+     * stores a Meta delete would also affect.
+     *
+     * @return array<int, string>
+     */
+    private function otherShopsUsing(string $waba, int $exceptShopId, string $name): array
+    {
+        return Template::query()
+            ->whereHas('shop.whatsappConnection', fn ($q) => $q
+                ->where('waba_id', $waba)
+                ->where('status', 'connected'))
+            ->where('name', $name)
+            ->where('shop_id', '!=', $exceptShopId)
+            ->whereNotNull('meta_template_id')
+            ->with('shop')
+            ->get()
+            ->map(fn (Template $t) => $t->shop?->domain)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    private function client(WhatsappConnection $connection): PendingRequest
+    {
+        return Http::withToken((string) $connection->access_token)
+            ->timeout((int) config('whatsapp.http_timeout', 20))
+            ->asJson();
     }
 }

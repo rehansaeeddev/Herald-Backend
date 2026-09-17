@@ -1,0 +1,228 @@
+<?php
+
+namespace Tests\Feature\WhatsApp;
+
+use App\Enums\TemplateStatus;
+use App\Models\Shop;
+use App\Models\Template;
+use App\Models\WhatsappConnection;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\Concerns\InteractsWithShopify;
+use Tests\TestCase;
+
+class TemplateWriteControllerTest extends TestCase
+{
+    use InteractsWithShopify;
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->configureShopify();
+    }
+
+    private function connectedShop(string $waba = 'WABA1'): Shop
+    {
+        $shop = $this->installedShop();
+        WhatsappConnection::factory()->create([
+            'shop_id' => $shop->id, 'status' => 'connected',
+            'waba_id' => $waba, 'phone_number_id' => 'PN', 'access_token' => 'TOK',
+        ]);
+
+        return $shop;
+    }
+
+    private function payload(array $overrides = []): array
+    {
+        return array_merge([
+            'name' => 'promo', 'category' => 'marketing', 'language' => 'en_US',
+            'body' => 'Hi {{first_name}}, welcome to our shop',
+        ], $overrides);
+    }
+
+    public function test_store_saves_a_draft(): void
+    {
+        $shop = $this->installedShop();
+
+        $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/templates', $this->payload())
+            ->assertCreated()
+            ->assertJsonPath('template.status', 'draft')
+            ->assertJsonPath('template.is_draft', true);
+
+        $this->assertDatabaseHas('templates', ['shop_id' => $shop->id, 'name' => 'promo', 'status' => 'draft']);
+    }
+
+    public function test_store_with_mode_submit_creates_on_meta(): void
+    {
+        $shop = $this->connectedShop();
+        Http::fake(['https://graph.facebook.com/v26.0/*/message_templates*' => Http::response(['id' => 'M9'])]);
+
+        $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/templates', $this->payload(['mode' => 'submit']))
+            ->assertCreated()
+            ->assertJsonPath('template.status', 'in_review')
+            ->assertJsonPath('template.meta_template_id', 'M9');
+    }
+
+    public function test_store_submit_rolls_back_the_draft_when_meta_rejects(): void
+    {
+        $this->connectedShop();
+        Http::fake(['https://graph.facebook.com/v26.0/*/message_templates*' => Http::response(['error' => [
+            'message' => 'Invalid parameter', 'code' => 100,
+        ]], 400)]);
+
+        $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/templates', $this->payload(['mode' => 'submit']))
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'template_write_failed');
+
+        // No orphan draft — the name is free to retry.
+        $this->assertDatabaseCount('templates', 0);
+    }
+
+    public function test_store_rejects_a_bad_name(): void
+    {
+        $this->installedShop();
+
+        $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/templates', $this->payload(['name' => 'Promo Bad']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrorFor('name');
+    }
+
+    public function test_submit_rejects_a_body_that_starts_with_a_variable(): void
+    {
+        $this->connectedShop();
+
+        $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/templates', $this->payload([
+                'mode' => 'submit', 'body' => '{{first_name}}, welcome',
+            ]))
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'invalid_body');
+    }
+
+    public function test_store_reports_a_duplicate_name(): void
+    {
+        $shop = $this->installedShop();
+        Template::factory()->create(['shop_id' => $shop->id, 'name' => 'promo', 'language' => 'en_US']);
+
+        $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/templates', $this->payload())
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'name_taken');
+    }
+
+    public function test_update_edits_a_draft(): void
+    {
+        $shop = $this->installedShop();
+        $draft = Template::factory()->draft()->create(['shop_id' => $shop->id, 'name' => 'promo', 'language' => 'en_US']);
+
+        $this->withToken($this->sessionToken())
+            ->patchJson("/api/herald/templates/{$draft->id}", $this->payload(['body' => 'Hi {{first_name}}, updated copy']))
+            ->assertOk()
+            ->assertJsonPath('template.body', 'Hi {{first_name}}, updated copy');
+    }
+
+    public function test_update_refuses_a_synced_template(): void
+    {
+        $shop = $this->installedShop();
+        $tpl = Template::factory()->create(['shop_id' => $shop->id, 'status' => TemplateStatus::Approved]);
+
+        $this->withToken($this->sessionToken())
+            ->patchJson("/api/herald/templates/{$tpl->id}", $this->payload())
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'not_a_draft');
+    }
+
+    public function test_destroy_deletes_a_draft(): void
+    {
+        $shop = $this->installedShop();
+        $draft = Template::factory()->draft()->create(['shop_id' => $shop->id]);
+
+        $this->withToken($this->sessionToken())
+            ->deleteJson("/api/herald/templates/{$draft->id}")
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        $this->assertModelMissing($draft);
+    }
+
+    public function test_destroy_warns_when_another_shop_shares_the_template(): void
+    {
+        $shop = $this->connectedShop('SHARED');
+        $other = Shop::factory()->create();
+        WhatsappConnection::factory()->create(['shop_id' => $other->id, 'status' => 'connected', 'waba_id' => 'SHARED']);
+        $mine = Template::factory()->create(['shop_id' => $shop->id, 'name' => 'promo', 'language' => 'en_US', 'meta_template_id' => 'M1']);
+        Template::factory()->create(['shop_id' => $other->id, 'name' => 'promo', 'language' => 'en_US', 'meta_template_id' => 'M1']);
+        Http::fake();
+
+        $this->withToken($this->sessionToken())
+            ->deleteJson("/api/herald/templates/{$mine->id}")
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'template_shared')
+            ->assertJsonFragment(['shops' => [$other->domain]]);
+
+        $this->assertModelExists($mine);
+    }
+
+    public function test_destroy_with_confirm_deletes_a_shared_template(): void
+    {
+        $shop = $this->connectedShop('SHARED');
+        $other = Shop::factory()->create();
+        WhatsappConnection::factory()->create(['shop_id' => $other->id, 'status' => 'connected', 'waba_id' => 'SHARED']);
+        $mine = Template::factory()->create(['shop_id' => $shop->id, 'name' => 'promo', 'language' => 'en_US', 'meta_template_id' => 'M1']);
+        Template::factory()->create(['shop_id' => $other->id, 'name' => 'promo', 'language' => 'en_US', 'meta_template_id' => 'M1']);
+        Http::fake(['https://graph.facebook.com/v26.0/*/message_templates*' => Http::response(['success' => true])]);
+
+        $this->withToken($this->sessionToken())
+            ->deleteJson("/api/herald/templates/{$mine->id}?confirm=1")
+            ->assertOk();
+
+        $this->assertModelMissing($mine);
+    }
+
+    public function test_test_send_delivers_an_approved_template(): void
+    {
+        $shop = $this->connectedShop();
+        $tpl = Template::factory()->create([
+            'shop_id' => $shop->id, 'status' => TemplateStatus::Approved,
+            'body' => 'Hi {{1}}', 'components' => [['type' => 'BODY', 'text' => 'Hi {{1}}']],
+        ]);
+        Http::fake(['https://graph.facebook.com/v26.0/*/messages' => Http::response(['messages' => [['id' => 'wamid.SENT']]])]);
+
+        $this->withToken($this->sessionToken())
+            ->postJson("/api/herald/templates/{$tpl->id}/test-send", ['to' => '+923001234567', 'body' => ['1' => 'Ali']])
+            ->assertOk()
+            ->assertJsonPath('wamid', 'wamid.SENT');
+    }
+
+    public function test_test_send_refuses_an_unapproved_template(): void
+    {
+        $shop = $this->connectedShop();
+        $draft = Template::factory()->draft()->create(['shop_id' => $shop->id]);
+        Http::fake();
+
+        $this->withToken($this->sessionToken())
+            ->postJson("/api/herald/templates/{$draft->id}/test-send", ['to' => '+923001234567'])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'template_not_approved');
+    }
+
+    public function test_test_send_reports_incomplete_params(): void
+    {
+        $shop = $this->connectedShop();
+        $tpl = Template::factory()->create([
+            'shop_id' => $shop->id, 'status' => TemplateStatus::Approved,
+            'body' => 'Hi {{1}}', 'components' => [['type' => 'BODY', 'text' => 'Hi {{1}}']],
+        ]);
+        Http::fake();
+
+        $this->withToken($this->sessionToken())
+            ->postJson("/api/herald/templates/{$tpl->id}/test-send", ['to' => '+923001234567'])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'params_incomplete');
+    }
+}

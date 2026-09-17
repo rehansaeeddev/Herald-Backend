@@ -191,4 +191,201 @@ class TemplateComponents
             default => 'marketing',
         };
     }
+
+    // ---- Write side: our editor input → Meta's components (item 22b) ---------
+
+    /** Default example value Meta reviews a variable with when none is given. */
+    private const SAMPLE_VALUES = [
+        'first_name' => 'Olivia',
+        'product_name' => 'Overnight Serum',
+        'discount_value' => '10%',
+        'discount_code' => 'COMEBACK10',
+        'order_number' => '#1042',
+        'order_total' => 'PKR 3,890',
+        'cart_items' => 'Canvas Tote',
+        'cart_total' => 'PKR 2,600',
+        'delivery_date' => 'Sep 18',
+        'tracking_number' => 'TRK123456',
+        'shop_name' => 'our store',
+    ];
+
+    public static function sampleValueFor(string $key): string
+    {
+        return self::SAMPLE_VALUES[strtolower($key)] ?? '';
+    }
+
+    /**
+     * Meta wants POSITIONAL {{1}} variables on submit. Rewrite our named body and
+     * collect the example values in the same order.
+     *
+     * @param  array<string, string>  $values
+     * @return array{text: string, examples: array<int, string>}
+     */
+    public static function toPositionalBody(string $body, array $values = []): array
+    {
+        $vars = self::extractVariables($body);
+
+        $text = $body;
+        foreach ($vars as $i => $key) {
+            $text = preg_replace('/\{\{\s*'.preg_quote($key, '/').'\s*\}\}/i', '{{'.($i + 1).'}}', $text);
+        }
+
+        return ['text' => $text, 'examples' => self::exampleValues($vars, $values)];
+    }
+
+    /**
+     * @param  array<int, string>  $vars
+     * @param  array<string, string>  $values
+     * @return array<int, string>
+     */
+    private static function exampleValues(array $vars, array $values): array
+    {
+        return array_map(function (string $key) use ($values): string {
+            $value = $values[$key] ?? self::sampleValueFor($key);
+
+            return $value !== '' ? $value : $key;
+        }, $vars);
+    }
+
+    /**
+     * Build Meta's components from our editor input.
+     *
+     * @param  array{body: string, footer?: ?string, buttons?: array<int, array{type: string, text?: string, value?: ?string}>, values?: array<string, string>}  $input
+     * @param  bool  $positional  true for a Meta submit ({{1}}); false to keep named {{vars}} for a local draft
+     * @return array<int, array<string, mixed>>
+     */
+    public static function buildComponents(array $input, bool $positional): array
+    {
+        $body = (string) ($input['body'] ?? '');
+        $values = (array) ($input['values'] ?? []);
+
+        if ($positional) {
+            $built = self::toPositionalBody($body, $values);
+            $bodyText = $built['text'];
+            $examples = $built['examples'];
+        } else {
+            $bodyText = $body;
+            $examples = self::exampleValues(self::extractVariables($body), $values);
+        }
+
+        $body = [
+            'type' => 'BODY',
+            'text' => $bodyText,
+        ];
+        if ($examples !== []) {
+            $body['example'] = ['body_text' => [$examples]];
+        }
+        $components = [$body];
+
+        $footer = trim((string) ($input['footer'] ?? ''));
+        if ($footer !== '') {
+            $components[] = ['type' => 'FOOTER', 'text' => $footer];
+        }
+
+        $buttons = [];
+        foreach ((array) ($input['buttons'] ?? []) as $button) {
+            $type = (string) ($button['type'] ?? '');
+            $text = trim((string) ($button['text'] ?? ''));
+            // Skip blank buttons, except copy_code which has a fixed label.
+            if ($text === '' && $type !== 'copy_code') {
+                continue;
+            }
+            $buttons[] = self::toMetaButton($type, $text, $button['value'] ?? null);
+        }
+        if ($buttons !== []) {
+            $components[] = ['type' => 'BUTTONS', 'buttons' => $buttons];
+        }
+
+        return $components;
+    }
+
+    /** @return array<string, mixed> */
+    private static function toMetaButton(string $type, string $text, ?string $value): array
+    {
+        return match ($type) {
+            'visit_website' => ['type' => 'URL', 'text' => $text, 'url' => $value ?: 'https://example.com'],
+            'call' => ['type' => 'PHONE_NUMBER', 'text' => $text, 'phone_number' => (string) $value],
+            // COPY_CODE has a fixed label (no text) and a sample coupon.
+            'copy_code' => ['type' => 'COPY_CODE', 'example' => $value ?: 'SAVE10'],
+            default => ['type' => 'QUICK_REPLY', 'text' => $text],
+        };
+    }
+
+    // ---- Send side: send_spec + caller params → send components (item 22b) --
+
+    /**
+     * True when every param the template's send_spec requires has a value.
+     *
+     * @param  array<string, mixed>  $spec  a send_spec from sendSpec()
+     * @param  array{header_media?: string, header_text?: string, body?: array<string, string>, buttons?: array<int|string, string>}  $params
+     */
+    public static function paramsComplete(array $spec, array $params): bool
+    {
+        $headerFormat = (string) ($spec['header_format'] ?? 'NONE');
+        if (in_array($headerFormat, ['IMAGE', 'VIDEO', 'DOCUMENT'], true) && trim((string) ($params['header_media'] ?? '')) === '') {
+            return false;
+        }
+        if (($spec['header_has_var'] ?? false) && trim((string) ($params['header_text'] ?? '')) === '') {
+            return false;
+        }
+        foreach ($spec['body_vars'] ?? [] as $var) {
+            if (trim((string) (($params['body'] ?? [])[$var] ?? '')) === '') {
+                return false;
+            }
+        }
+        foreach ($spec['buttons'] ?? [] as $button) {
+            if ($button['needs_param'] !== null && trim((string) (($params['buttons'] ?? [])[$button['index']] ?? '')) === '') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Build the `components` array for CloudApi::sendTemplate from a send_spec and
+     * the caller's params. Only emits what the template actually needs, so we
+     * never send params that don't match its structure (Meta error 132012).
+     *
+     * @param  array<string, mixed>  $spec
+     * @param  array{header_media?: string, header_text?: string, body?: array<string, string>, buttons?: array<int|string, string>}  $params
+     * @return array<int, array<string, mixed>>
+     */
+    public static function buildSendComponents(array $spec, array $params): array
+    {
+        $components = [];
+
+        $headerFormat = (string) ($spec['header_format'] ?? 'NONE');
+        if (in_array($headerFormat, ['IMAGE', 'VIDEO', 'DOCUMENT'], true)) {
+            $type = strtolower($headerFormat);
+            $components[] = ['type' => 'header', 'parameters' => [
+                ['type' => $type, $type => ['link' => (string) ($params['header_media'] ?? '')]],
+            ]];
+        } elseif ($headerFormat === 'TEXT' && ($spec['header_has_var'] ?? false)) {
+            $components[] = ['type' => 'header', 'parameters' => [
+                ['type' => 'text', 'text' => (string) ($params['header_text'] ?? '')],
+            ]];
+        }
+
+        $bodyVars = $spec['body_vars'] ?? [];
+        if ($bodyVars !== []) {
+            $components[] = ['type' => 'body', 'parameters' => array_map(
+                fn (string $var): array => ['type' => 'text', 'text' => (string) (($params['body'] ?? [])[$var] ?? '')],
+                $bodyVars,
+            )];
+        }
+
+        foreach ($spec['buttons'] ?? [] as $button) {
+            $value = (string) (($params['buttons'] ?? [])[$button['index']] ?? '');
+            if ($button['needs_param'] === 'coupon') {
+                $components[] = ['type' => 'button', 'sub_type' => 'copy_code', 'index' => (string) $button['index'],
+                    'parameters' => [['type' => 'coupon_code', 'coupon_code' => $value]]];
+            } elseif ($button['needs_param'] === 'url_suffix') {
+                $components[] = ['type' => 'button', 'sub_type' => 'url', 'index' => (string) $button['index'],
+                    'parameters' => [['type' => 'text', 'text' => $value]]];
+            }
+        }
+
+        return $components;
+    }
 }
