@@ -45,10 +45,10 @@ return new class extends Migration
             $table->timestamps();
 
             // NULLs aren't equal, so many outbound rows may share a null wamid.
+            // Also serves shop-only lookups as the leftmost-prefix index.
             $table->unique(['shop_id', 'wa_message_id']);
             // Hottest inbox query: a thread's messages in order.
             $table->index(['conversation_id', 'id']);
-            $table->index('shop_id');
         });
     }
 

@@ -40,7 +40,8 @@ return new class extends Migration
             $table->timestamps();
 
             $table->unique(['shop_id', 'wa_id']);
-            $table->index('shop_id');
+            // No standalone shop_id index: the unique above and the composite
+            // below both start with shop_id, covering shop-only lookups.
             $table->index(['shop_id', 'consent_status']);
         });
     }

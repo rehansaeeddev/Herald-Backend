@@ -35,8 +35,8 @@ return new class extends Migration
             $table->timestamps();
 
             // Meta identifies a template by name + language within an account.
+            // The unique starts with shop_id, so it also covers shop-only lookups.
             $table->unique(['shop_id', 'name', 'language']);
-            $table->index('shop_id');
         });
     }
 

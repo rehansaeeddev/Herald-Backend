@@ -29,7 +29,8 @@ return new class extends Migration
 
             $table->timestamps();
 
-            $table->index('shop_id');
+            // Inbox list: a shop's threads ordered by most recent activity.
+            $table->index(['shop_id', 'last_message_at']);
             $table->index(['shop_id', 'status']);
             $table->index(['shop_id', 'unread']);
         });

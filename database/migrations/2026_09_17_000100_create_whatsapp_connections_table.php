@@ -31,11 +31,10 @@ return new class extends Migration
             $table->string('timezone')->nullable();
             $table->text('business_description')->nullable();
 
-            // Encrypted at the application layer before it ever reaches the DB.
-            $table->text('access_token_encrypted')->nullable();
+            // Encrypted at rest with APP_KEY via the model's `encrypted` cast.
+            $table->text('access_token')->nullable();
             // 60-day token from Embedded Signup; a job refreshes before this.
             $table->timestamp('token_expires_at')->nullable();
-            $table->string('webhook_verify_token')->nullable();
 
             // Consent / policy defaults applied to new automations.
             $table->boolean('require_opt_in')->default(true);
@@ -43,9 +42,14 @@ return new class extends Migration
             $table->boolean('allow_marketing')->default(true);
             $table->string('default_language')->default('en');
             $table->string('quiet_hours')->nullable(); // "22:00-08:00"
-            $table->boolean('signature_verification')->default(true);
 
             $table->timestamps();
+
+            // One WhatsApp number belongs to exactly one shop, so the inbound
+            // webhook can route by phone_number_id. An unknown id must be logged
+            // and dropped — never guessed to the "first connected shop". Nullable
+            // while disconnected; NULLs aren't unique-equal so that's fine.
+            $table->unique('phone_number_id');
         });
     }
 

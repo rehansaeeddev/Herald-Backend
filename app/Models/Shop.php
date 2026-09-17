@@ -3,7 +3,10 @@
 namespace App\Models;
 
 use App\Services\Shopify\AccessToken;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -19,6 +22,8 @@ use Illuminate\Support\Carbon;
  */
 class Shop extends Model
 {
+    use HasFactory;
+
     protected $fillable = [
         'domain',
         'access_token',
@@ -116,5 +121,37 @@ class Shop extends Model
     {
         $this->uninstalled_at = now();
         $this->forgetTokens();
+    }
+
+    // ---- WhatsApp / inbox relations -------------------------------------
+
+    public function whatsappConnection(): HasOne
+    {
+        return $this->hasOne(WhatsappConnection::class);
+    }
+
+    public function contacts(): HasMany
+    {
+        return $this->hasMany(Contact::class);
+    }
+
+    public function conversations(): HasMany
+    {
+        return $this->hasMany(Conversation::class);
+    }
+
+    public function messages(): HasMany
+    {
+        return $this->hasMany(Message::class);
+    }
+
+    public function templates(): HasMany
+    {
+        return $this->hasMany(Template::class);
+    }
+
+    public function activityEvents(): HasMany
+    {
+        return $this->hasMany(ActivityEvent::class);
     }
 }
