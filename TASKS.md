@@ -11,11 +11,11 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
 | 2. WhatsApp core & inbox | 11 | 11 | ✅ Done |
-| 3. Carts, orders, automations, campaigns | 10 | 5 | 🟡 In progress |
+| 3. Carts, orders, automations, campaigns | 10 | 6 | 🟡 In progress |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **51** | **30** | **0 in progress · 21 to do** |
+| **Total** | **51** | **31** | **0 in progress · 20 to do** |
 
 ---
 
@@ -66,7 +66,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **28.** One-time import of existing carts and orders from Shopify — `BackfillCommerce` job pulls recent orders + abandoned checkouts via Admin GraphQL (cursor pagination, capped 5 pages each), maps nodes into webhook-shaped arrays (GID stripped, string money, `updatedAt` for staleness) and reuses `CommerceIngest` upserts (idempotent, stale-safe); recovery enqueue suppressed on import; graceful on GraphQL/PCD errors. Trigger: `POST /commerce/backfill` + `herald:backfill-commerce` command
 - [x] **29.** Abandoned cart recovery, both manual and automatic — `RecoveryScheduler` enqueues `scheduled_sends` from active cart_abandoned automations on abandon (dedupe, delay, is_marketing by category) + cancels on recovery (both checkout_id/token); manual `POST /checkouts/{id}/recover` sends a template now via the Inbox (consent-gated), stamps contacted_at, cancels pending. The queue DRAIN that fires the automatic sends is item 34.
 - [x] **30.** Cash-on-delivery (COD) confirmation flow: send the message and handle the reply — `POST /orders/{id}/cod/confirm` sends a template (consent-gated) + sets cod_status=pending; `CodKeywords` (off the inbound webhook) flips the newest pending COD order confirmed/declined on YES/NO (decline wins ties), ids-only audit, one-time ack (`whatsapp.cod_autoreply`). Shared `HandlesInboundKeywords` trait with item 25.
-- [ ] **31.** Automations: create, configure, turn on/off, and send automatically when triggered
+- [x] **31.** Automations: create, configure, turn on/off, and send automatically when triggered — CRUD + configure + on/off + steps (replace-all in a transaction); `AutomationScheduler` fires `order_placed`/`order_fulfilled` off the order ingest into `scheduled_sends` (step expansion, cumulative delays, dedupe `order:{id}:auto:{id}:{pos}`, `is_marketing` by category, marketing needs a subscribed contact, suppressed on backfill, cancelled order cancels pending); activate guards (`trigger_not_supported` for order_delivered/back_in_stock/tagged_vip — no webhook/data — plus `not_configured`, `template_not_approved`). cart_abandoned stays on item 29
 - [ ] **32.** Segments: create, delete, work out which contacts belong to each
 - [ ] **33.** Campaigns: create, send now, schedule — a contact opt-out (item 25) must cancel that contact's pending/scheduled marketing sends (campaigns + automations)
 - [ ] **34.** Laravel queue & scheduler to replace the Node poller, so no message goes out twice
