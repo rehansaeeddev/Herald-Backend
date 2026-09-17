@@ -91,7 +91,7 @@ class CampaignController extends Controller
         $model = $shop->campaigns()->findOrFail($campaign);
 
         if (! in_array($model->status, ['draft', 'scheduled'], true)) {
-            return $this->error('campaign_not_draft', 'This campaign can no longer be sent.', 422);
+            return $this->error('campaign_not_draft', 422);
         }
 
         [$templateName, $language] = $this->resolveTemplate($request, $model);
@@ -128,7 +128,7 @@ class CampaignController extends Controller
         $model = $shop->campaigns()->findOrFail($campaign);
 
         if (! in_array($model->status, ['draft', 'scheduled'], true)) {
-            return $this->error('campaign_not_draft', 'This campaign can no longer be scheduled.', 422);
+            return $this->error('campaign_not_draft', 422);
         }
 
         $data = $request->validate([
@@ -186,7 +186,7 @@ class CampaignController extends Controller
         $model = $shop->campaigns()->findOrFail($campaign);
 
         if (! in_array($model->status, ['draft', 'cancelled'], true)) {
-            return $this->error('campaign_not_deletable', 'Only draft or cancelled campaigns can be deleted — cancel it first.', 422);
+            return $this->error('campaign_not_deletable', 422);
         }
 
         $model->delete();
@@ -221,13 +221,13 @@ class CampaignController extends Controller
             : $shop->templates()->where('name', $name)->where('language', $language)->first();
 
         if ($template === null || $template->status !== TemplateStatus::Approved) {
-            return $this->error('template_not_approved', "The template \"{$name}\" isn't approved yet, so this campaign can't be {$verb}.", 422);
+            return $this->error('template_not_approved', 422);
         }
 
         // Every recipient would send with no params — a template that needs a
         // {{variable}} or a media header would fail at Meta for all of them.
         if (! TemplateComponents::paramsComplete($template->send_spec, [])) {
-            return $this->error('template_needs_variables', "The template \"{$name}\" needs variables or media a campaign can't fill yet — pick one with no placeholders.", 422);
+            return $this->error('template_needs_variables', 422);
         }
 
         return null;
@@ -263,9 +263,9 @@ class CampaignController extends Controller
         return $campaign;
     }
 
-    private function error(string $code, string $message, int $status): JsonResponse
+    private function error(string $code, int $status = 422, array $replace = []): JsonResponse
     {
-        return response()->json(['code' => $code, 'message' => $message], $status);
+        return response()->json(['code' => $code, 'message' => __("errors.{$code}", $replace)], $status);
     }
 
     private function shop(Request $request): Shop

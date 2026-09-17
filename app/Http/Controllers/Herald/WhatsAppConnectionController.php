@@ -114,7 +114,7 @@ class WhatsAppConnectionController extends Controller
         $connection = $shop->whatsappConnection;
 
         if ($connection === null) {
-            return response()->json(['code' => 'not_connected', 'message' => 'Connect WhatsApp before saving test numbers.'], 422);
+            return response()->json(['code' => 'not_connected', 'message' => __('errors.not_connected')], 422);
         }
 
         $normalized = [];
@@ -124,7 +124,7 @@ class WhatsAppConnectionController extends Controller
             } catch (CountryCodeRequired|InvalidPhoneNumber) {
                 return response()->json([
                     'code' => 'invalid_phone',
-                    'message' => "“{$number}” isn’t a valid phone number. Use the full international format, e.g. +923001234567.",
+                    'message' => __('errors.invalid_phone'),
                 ], 422);
             }
             if (! in_array($e164, $normalized, true)) {

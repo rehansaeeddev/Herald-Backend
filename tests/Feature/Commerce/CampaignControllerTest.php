@@ -296,7 +296,9 @@ class CampaignControllerTest extends TestCase
 
         $this->req('delete', "campaigns/{$campaign->id}")
             ->assertStatus(422)
-            ->assertJsonPath('code', 'campaign_not_deletable');
+            ->assertJsonPath('code', 'campaign_not_deletable')
+            // Message is resolved from lang/en/errors.php by code (not the raw key).
+            ->assertJsonPath('message', __('errors.campaign_not_deletable'));
 
         $this->assertDatabaseHas('campaigns', ['id' => $campaign->id]);
     }

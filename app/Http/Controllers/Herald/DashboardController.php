@@ -67,7 +67,7 @@ class DashboardController extends Controller
 
         $category = $request->query('category');
         if ($category !== null && ! in_array($category, self::CATEGORIES, true)) {
-            return $this->fieldError('invalid_category', 'Unknown activity category.', 'category');
+            return $this->fieldError('invalid_category', 'category');
         }
 
         $perPage = (int) $request->integer('per_page', 25);
@@ -192,7 +192,7 @@ class DashboardController extends Controller
         if ($validator->fails()) {
             $field = array_key_first($validator->errors()->messages());
 
-            return $this->fieldError('invalid_date', 'Dates must be formatted as YYYY-MM-DD.', $field);
+            return $this->fieldError('invalid_date', $field);
         }
 
         $toInput = $request->query('to');
@@ -204,15 +204,15 @@ class DashboardController extends Controller
             : (clone $to)->subDays(self::DEFAULT_RANGE_DAYS)->startOfDay();
 
         if ($from->greaterThan($to)) {
-            return $this->fieldError('invalid_range', '"from" must be on or before "to".', 'to');
+            return $this->fieldError('invalid_range', 'to');
         }
 
         return [$from, $to];
     }
 
-    private function fieldError(string $code, string $message, string $field): JsonResponse
+    private function fieldError(string $code, string $field): JsonResponse
     {
-        return response()->json(['code' => $code, 'message' => $message, 'field' => $field], 422);
+        return response()->json(['code' => $code, 'message' => __("errors.{$code}"), 'field' => $field], 422);
     }
 
     private function shop(Request $request): Shop

@@ -86,7 +86,7 @@ class SegmentController extends Controller
         $model = $shop->segments()->findOrFail($segment);
 
         if ($model->is_system) {
-            return $this->error('system_segment', "This is a built-in segment and can't be deleted.", 422);
+            return $this->error('system_segment', 422);
         }
 
         $model->delete();
@@ -149,9 +149,9 @@ class SegmentController extends Controller
         ]);
     }
 
-    private function error(string $code, string $message, int $status): JsonResponse
+    private function error(string $code, int $status = 422, array $replace = []): JsonResponse
     {
-        return response()->json(['code' => $code, 'message' => $message], $status);
+        return response()->json(['code' => $code, 'message' => __("errors.{$code}", $replace)], $status);
     }
 
     private function shop(Request $request): Shop

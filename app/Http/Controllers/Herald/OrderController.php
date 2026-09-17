@@ -33,10 +33,10 @@ class OrderController extends Controller
         $model = $shop->orders()->findOrFail($order);
 
         if (! $model->is_cod) {
-            return $this->error('not_cod', 'This order is not cash on delivery.', 422);
+            return $this->error('not_cod', 422);
         }
         if (blank($model->wa_id)) {
-            return $this->error('no_phone', 'This order has no phone number to message.', 422);
+            return $this->error('no_phone', 422);
         }
 
         $data = $request->validate([
@@ -61,21 +61,21 @@ class OrderController extends Controller
                 'components' => $data['components'] ?? [],
             ]);
         } catch (TemplateNotApproved $e) {
-            return $this->error('template_not_approved', $e->getMessage(), 422);
+            return $this->error('template_not_approved', 422);
         } catch (NotOptedIn $e) {
-            return $this->error('not_opted_in', $e->getMessage(), 403);
+            return $this->error('not_opted_in', 403);
         } catch (CategoryDisabled $e) {
-            return $this->error('category_disabled', $e->getMessage(), 403);
+            return $this->error('category_disabled', 403);
         } catch (CountryCodeRequired $e) {
-            return $this->error('country_code_required', $e->getMessage(), 422);
+            return $this->error('country_code_required', 422);
         } catch (InvalidPhoneNumber $e) {
-            return $this->error('invalid_phone', $e->getMessage(), 422);
+            return $this->error('invalid_phone', 422);
         } catch (WhatsAppReauthRequired $e) {
-            return $this->error('reauth_required', $e->getMessage(), 409);
+            return $this->error('reauth_required', 409);
         } catch (WhatsAppNotConnected $e) {
-            return $this->error('not_connected', $e->getMessage(), 422);
+            return $this->error('not_connected', 422);
         } catch (WhatsAppApiException $e) {
-            return $this->error('send_failed', $e->getMessage(), 502);
+            return $this->error('send_failed', 502);
         }
 
         $model->forceFill(['cod_status' => 'pending'])->save();
@@ -83,9 +83,9 @@ class OrderController extends Controller
         return response()->json(['message' => new MessageResource($message), 'cod_status' => 'pending'], 201);
     }
 
-    private function error(string $code, string $message, int $status): JsonResponse
+    private function error(string $code, int $status = 422, array $replace = []): JsonResponse
     {
-        return response()->json(['code' => $code, 'message' => $message], $status);
+        return response()->json(['code' => $code, 'message' => __("errors.{$code}", $replace)], $status);
     }
 
     private function shop(Request $request): Shop

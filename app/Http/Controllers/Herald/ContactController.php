@@ -68,7 +68,7 @@ class ContactController extends Controller
         if ($data['consent'] === 'subscribed' && ! ($data['confirm_consent'] ?? false)) {
             return response()->json([
                 'code' => 'consent_confirmation_required',
-                'message' => 'Confirm you have proof these contacts opted in before subscribing them.',
+                'message' => __('errors.consent_confirmation_required'),
             ], 422);
         }
 
@@ -96,7 +96,7 @@ class ContactController extends Controller
 
         // One running import per shop.
         if ($shop->contactImports()->whereIn('status', ['pending', 'processing'])->exists()) {
-            return $this->error('import_in_progress', 'An import is already running for this store. Wait for it to finish.', 409);
+            return $this->error('import_in_progress', 409);
         }
 
         $path = $request->file('file')->store('contact-imports');
@@ -107,11 +107,11 @@ class ContactController extends Controller
         } catch (NoPhoneColumn $e) {
             Storage::delete($path);
 
-            return $this->error('no_phone_column', $e->getMessage(), 422);
+            return $this->error('no_phone_column', 422);
         } catch (EmptyImport $e) {
             Storage::delete($path);
 
-            return $this->error('empty_file', $e->getMessage(), 422);
+            return $this->error('empty_file', 422);
         }
 
         $confirm = $request->boolean('confirm_consent');
@@ -193,9 +193,9 @@ class ContactController extends Controller
         ];
     }
 
-    private function error(string $code, string $message, int $status): JsonResponse
+    private function error(string $code, int $status = 422, array $replace = []): JsonResponse
     {
-        return response()->json(['code' => $code, 'message' => $message], $status);
+        return response()->json(['code' => $code, 'message' => __("errors.{$code}", $replace)], $status);
     }
 
     private function shop(Request $request): Shop

@@ -74,11 +74,11 @@ class TemplateController extends Controller
         try {
             $count = $this->templates->sync($shop);
         } catch (WhatsAppReauthRequired $e) {
-            return $this->error('reauth_required', $e->getMessage(), 409);
+            return $this->error('reauth_required', 409);
         } catch (WhatsAppNotConnected $e) {
-            return $this->error('not_connected', $e->getMessage(), 422);
+            return $this->error('not_connected', 422);
         } catch (WhatsAppApiException $e) {
-            return $this->error('sync_failed', $e->getMessage(), 502);
+            return $this->error('sync_failed', 502);
         }
 
         return response()->json([
@@ -127,7 +127,7 @@ class TemplateController extends Controller
         $model = $this->find($request, $template);
 
         if (! $model->is_draft) {
-            return $this->error('not_a_draft', 'Only drafts can be edited directly. Submit a new version to change an approved template.', 422);
+            return $this->error('not_a_draft', 422);
         }
 
         $data = $this->validateTemplate($request);
@@ -179,15 +179,15 @@ class TemplateController extends Controller
         } catch (TemplateShared $e) {
             return response()->json([
                 'code' => 'template_shared',
-                'message' => $e->getMessage(),
+                'message' => __('errors.template_shared'),
                 'shops' => $e->shops,
             ], 409);
         } catch (WhatsAppReauthRequired $e) {
-            return $this->error('reauth_required', $e->getMessage(), 409);
+            return $this->error('reauth_required', 409);
         } catch (WhatsAppNotConnected $e) {
-            return $this->error('not_connected', $e->getMessage(), 422);
+            return $this->error('not_connected', 422);
         } catch (WhatsAppApiException $e) {
-            return $this->error('delete_failed', $e->getMessage(), 502);
+            return $this->error('delete_failed', 502);
         }
 
         return response()->json(['ok' => true]);
@@ -210,27 +210,27 @@ class TemplateController extends Controller
         try {
             $wamid = $this->templates->testSend($this->shop($request), $model, $params);
         } catch (TemplateNotApproved $e) {
-            return $this->error('template_not_approved', $e->getMessage(), 422);
+            return $this->error('template_not_approved', 422);
         } catch (TemplateParamsIncomplete $e) {
-            return $this->error('params_incomplete', $e->getMessage(), 422);
+            return $this->error('params_incomplete', 422);
         } catch (NotATestNumber $e) {
-            return $this->error('not_a_test_number', $e->getMessage(), 422);
+            return $this->error('not_a_test_number', 422);
         } catch (TestSendThrottled $e) {
             return response()->json([
                 'code' => 'rate_limited',
-                'message' => $e->getMessage(),
+                'message' => __('errors.rate_limited'),
                 'retry_after' => $e->retryAfter,
             ], 429);
         } catch (CountryCodeRequired $e) {
-            return $this->error('country_code_required', $e->getMessage(), 422);
+            return $this->error('country_code_required', 422);
         } catch (InvalidPhoneNumber $e) {
-            return $this->error('invalid_phone', $e->getMessage(), 422);
+            return $this->error('invalid_phone', 422);
         } catch (WhatsAppReauthRequired $e) {
-            return $this->error('reauth_required', $e->getMessage(), 409);
+            return $this->error('reauth_required', 409);
         } catch (WhatsAppNotConnected $e) {
-            return $this->error('not_connected', $e->getMessage(), 422);
+            return $this->error('not_connected', 422);
         } catch (WhatsAppApiException $e) {
-            return $this->error('send_failed', $e->getMessage(), 502);
+            return $this->error('send_failed', 502);
         }
 
         return response()->json(['wamid' => $wamid]);
@@ -269,11 +269,7 @@ class TemplateController extends Controller
 
         if (preg_match('/^\{\{\s*[a-z0-9_]+\s*\}\}/i', $trimmed)
             || preg_match('/\{\{\s*[a-z0-9_]+\s*\}\}$/i', $trimmed)) {
-            return $this->error(
-                'invalid_body',
-                "The message can't start or end with a variable. Add words before the first and after the last {{variable}}.",
-                422,
-            );
+            return $this->error('invalid_body', 422);
         }
 
         return null;
@@ -282,16 +278,16 @@ class TemplateController extends Controller
     private function metaWriteError(WhatsAppApiException $e): JsonResponse
     {
         return match (true) {
-            $e instanceof WhatsAppReauthRequired => $this->error('reauth_required', $e->getMessage(), 409),
-            $e instanceof WhatsAppNotConnected => $this->error('not_connected', $e->getMessage(), 422),
+            $e instanceof WhatsAppReauthRequired => $this->error('reauth_required', 409),
+            $e instanceof WhatsAppNotConnected => $this->error('not_connected', 422),
             // Meta's create/edit validation messages are user-actionable — 422, not 502.
-            default => $this->error('template_write_failed', $e->getMessage(), 422),
+            default => $this->error('template_write_failed', 422),
         };
     }
 
     private function nameTaken(): JsonResponse
     {
-        return $this->error('name_taken', 'A template with that name and language already exists.', 422);
+        return $this->error('name_taken', 422);
     }
 
     private function find(Request $request, string $template): Template
@@ -305,9 +301,9 @@ class TemplateController extends Controller
         return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
     }
 
-    private function error(string $code, string $message, int $status): JsonResponse
+    private function error(string $code, int $status = 422, array $replace = []): JsonResponse
     {
-        return response()->json(['code' => $code, 'message' => $message], $status);
+        return response()->json(['code' => $code, 'message' => __("errors.{$code}", $replace)], $status);
     }
 
     private function shop(Request $request): Shop

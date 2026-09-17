@@ -104,12 +104,12 @@ class AutomationController extends Controller
         $model = $shop->automations()->with('steps')->findOrFail($automation);
 
         if (in_array($model->trigger, Automation::UNSUPPORTED_TRIGGERS, true)) {
-            return $this->error('trigger_not_supported', "Herald can't run \"{$model->trigger}\" automations yet — there's no Shopify event to fire them.", 422);
+            return $this->error('trigger_not_supported', 422, ['trigger' => $model->trigger]);
         }
 
         $steps = $model->sendableSteps();
         if ($steps === []) {
-            return $this->error('not_configured', 'Add at least one message with a template before turning this on.', 422);
+            return $this->error('not_configured', 422);
         }
 
         $language = $model->sendLanguage();
@@ -121,7 +121,7 @@ class AutomationController extends Controller
                 ->exists();
 
             if (! $approved) {
-                return $this->error('template_not_approved', "The template \"{$step['template_name']}\" isn't approved yet, so this automation can't be turned on.", 422);
+                return $this->error('template_not_approved', 422);
             }
         }
 
@@ -185,9 +185,9 @@ class AutomationController extends Controller
         }
     }
 
-    private function error(string $code, string $message, int $status): JsonResponse
+    private function error(string $code, int $status = 422, array $replace = []): JsonResponse
     {
-        return response()->json(['code' => $code, 'message' => $message], $status);
+        return response()->json(['code' => $code, 'message' => __("errors.{$code}", $replace)], $status);
     }
 
     private function shop(Request $request): Shop
