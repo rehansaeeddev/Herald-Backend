@@ -22,12 +22,12 @@ class TemplateWriteControllerTest extends TestCase
         $this->configureShopify();
     }
 
-    private function connectedShop(string $waba = 'WABA1'): Shop
+    private function connectedShop(string $waba = 'WABA1', array $testNumbers = []): Shop
     {
         $shop = $this->installedShop();
         WhatsappConnection::factory()->create([
             'shop_id' => $shop->id, 'status' => 'connected',
-            'waba_id' => $waba, 'phone_number_id' => 'PN', 'access_token' => 'TOK',
+            'waba_id' => $waba, 'access_token' => 'TOK', 'test_numbers' => $testNumbers,
         ]);
 
         return $shop;
@@ -186,7 +186,7 @@ class TemplateWriteControllerTest extends TestCase
 
     public function test_test_send_delivers_an_approved_template(): void
     {
-        $shop = $this->connectedShop();
+        $shop = $this->connectedShop('WABA1', ['923001234567']);
         $tpl = Template::factory()->create([
             'shop_id' => $shop->id, 'status' => TemplateStatus::Approved,
             'body' => 'Hi {{1}}', 'components' => [['type' => 'BODY', 'text' => 'Hi {{1}}']],
@@ -197,6 +197,47 @@ class TemplateWriteControllerTest extends TestCase
             ->postJson("/api/herald/templates/{$tpl->id}/test-send", ['to' => '+923001234567', 'body' => ['1' => 'Ali']])
             ->assertOk()
             ->assertJsonPath('wamid', 'wamid.SENT');
+    }
+
+    public function test_test_send_rejects_a_number_not_saved_as_a_test_number(): void
+    {
+        $shop = $this->connectedShop('WABA1', ['923009999999']);
+        $tpl = Template::factory()->create([
+            'shop_id' => $shop->id, 'status' => TemplateStatus::Approved,
+            'body' => 'Hi {{1}}', 'components' => [['type' => 'BODY', 'text' => 'Hi {{1}}']],
+        ]);
+        Http::fake();
+
+        $this->withToken($this->sessionToken())
+            ->postJson("/api/herald/templates/{$tpl->id}/test-send", ['to' => '+923001234567', 'body' => ['1' => 'Ali']])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'not_a_test_number');
+    }
+
+    public function test_test_numbers_can_be_saved_and_gate_test_sends(): void
+    {
+        $this->connectedShop();
+
+        // Save a test number (normalised to E.164 digits).
+        $this->withToken($this->sessionToken())
+            ->putJson('/api/herald/whatsapp/test-numbers', ['numbers' => ['+92 300 1234567']])
+            ->assertOk()
+            ->assertJsonPath('test_numbers', ['923001234567']);
+
+        $this->withToken($this->sessionToken())
+            ->getJson('/api/herald/whatsapp/test-numbers')
+            ->assertOk()
+            ->assertJsonPath('test_numbers', ['923001234567']);
+    }
+
+    public function test_saving_an_invalid_test_number_is_rejected(): void
+    {
+        $this->connectedShop();
+
+        $this->withToken($this->sessionToken())
+            ->putJson('/api/herald/whatsapp/test-numbers', ['numbers' => ['not-a-number']])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'invalid_phone');
     }
 
     public function test_test_send_refuses_an_unapproved_template(): void

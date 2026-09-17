@@ -8,9 +8,11 @@ use App\Models\Shop;
 use App\Models\Template;
 use App\Services\WhatsApp\Exceptions\CountryCodeRequired;
 use App\Services\WhatsApp\Exceptions\InvalidPhoneNumber;
+use App\Services\WhatsApp\Exceptions\NotATestNumber;
 use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
 use App\Services\WhatsApp\Exceptions\TemplateParamsIncomplete;
 use App\Services\WhatsApp\Exceptions\TemplateShared;
+use App\Services\WhatsApp\Exceptions\TestSendThrottled;
 use App\Services\WhatsApp\Exceptions\WhatsAppApiException;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConnected;
 use App\Services\WhatsApp\Exceptions\WhatsAppReauthRequired;
@@ -211,6 +213,14 @@ class TemplateController extends Controller
             return $this->error('template_not_approved', $e->getMessage(), 422);
         } catch (TemplateParamsIncomplete $e) {
             return $this->error('params_incomplete', $e->getMessage(), 422);
+        } catch (NotATestNumber $e) {
+            return $this->error('not_a_test_number', $e->getMessage(), 422);
+        } catch (TestSendThrottled $e) {
+            return response()->json([
+                'code' => 'rate_limited',
+                'message' => $e->getMessage(),
+                'retry_after' => $e->retryAfter,
+            ], 429);
         } catch (CountryCodeRequired $e) {
             return $this->error('country_code_required', $e->getMessage(), 422);
         } catch (InvalidPhoneNumber $e) {

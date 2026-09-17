@@ -6,9 +6,11 @@ use App\Enums\TemplateStatus;
 use App\Models\Shop;
 use App\Models\Template;
 use App\Models\WhatsappConnection;
+use App\Services\WhatsApp\Exceptions\NotATestNumber;
 use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
 use App\Services\WhatsApp\Exceptions\TemplateParamsIncomplete;
 use App\Services\WhatsApp\Exceptions\TemplateShared;
+use App\Services\WhatsApp\Exceptions\TestSendThrottled;
 use App\Services\WhatsApp\TemplateManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -19,14 +21,14 @@ class TemplateWriteTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function connectedShop(string $waba = 'WABA1'): Shop
+    private function connectedShop(string $waba = 'WABA1', array $testNumbers = []): Shop
     {
         $shop = Shop::factory()->create();
         // phone_number_id is unique — let the factory generate a distinct one so
         // two shops can share a WABA.
         WhatsappConnection::factory()->create([
             'shop_id' => $shop->id, 'status' => 'connected',
-            'waba_id' => $waba, 'access_token' => 'TOK',
+            'waba_id' => $waba, 'access_token' => 'TOK', 'test_numbers' => $testNumbers,
         ]);
 
         return $shop;
@@ -118,6 +120,20 @@ class TemplateWriteTest extends TestCase
         Http::assertSent(fn (Request $r) => $r->method() === 'DELETE' && str_contains($r->url(), 'name=promo'));
     }
 
+    public function test_delete_removes_every_language_of_the_name(): void
+    {
+        $shop = $this->connectedShop();
+        // Meta deletes by name — every language goes at once, so the local rows must too.
+        $en = Template::factory()->create(['shop_id' => $shop->id, 'name' => 'promo', 'language' => 'en_US', 'meta_template_id' => 'M_EN']);
+        $ur = Template::factory()->create(['shop_id' => $shop->id, 'name' => 'promo', 'language' => 'ur', 'meta_template_id' => 'M_UR']);
+        Http::fake(['https://graph.facebook.com/v26.0/*/message_templates*' => Http::response(['success' => true])]);
+
+        $this->manager()->delete($shop, $en);
+
+        $this->assertModelMissing($en);
+        $this->assertModelMissing($ur);   // the other language is gone too
+    }
+
     public function test_delete_is_blocked_when_another_shop_shares_the_template(): void
     {
         $shopA = $this->connectedShop('SHARED');
@@ -153,7 +169,7 @@ class TemplateWriteTest extends TestCase
 
     public function test_test_send_delivers_an_approved_template(): void
     {
-        $shop = $this->connectedShop();
+        $shop = $this->connectedShop('WABA1', ['923001234567']);
         $tpl = Template::factory()->create([
             'shop_id' => $shop->id, 'name' => 'promo', 'language' => 'en_US', 'status' => TemplateStatus::Approved,
             'body' => 'Hi {{1}}', 'components' => [['type' => 'BODY', 'text' => 'Hi {{1}}', 'example' => ['body_text' => [['Olivia']]]]],
@@ -165,6 +181,43 @@ class TemplateWriteTest extends TestCase
         $this->assertSame('wamid.SENT', $wamid);
         $this->assertSame(1, $tpl->fresh()->sends_count);
         $this->assertNotNull($tpl->fresh()->last_used_at);
+
+        // The send is audited.
+        $this->assertDatabaseHas('activity_events', ['shop_id' => $shop->id, 'category' => 'system']);
+        $event = $shop->activityEvents()->latest('id')->first();
+        $this->assertSame('template_test_send', $event->meta['type']);
+        $this->assertSame('923001234567', $event->meta['to']);
+    }
+
+    public function test_test_send_refuses_a_number_not_in_the_saved_list(): void
+    {
+        Http::fake();
+        $shop = $this->connectedShop('WABA1', ['923009999999']);   // a different saved number
+        $tpl = Template::factory()->create([
+            'shop_id' => $shop->id, 'status' => TemplateStatus::Approved,
+            'body' => 'Hi {{1}}', 'components' => [['type' => 'BODY', 'text' => 'Hi {{1}}']],
+        ]);
+
+        $this->expectException(NotATestNumber::class);
+        $this->manager()->testSend($shop, $tpl, ['to' => '+923001234567', 'body' => ['1' => 'Ali']]);
+    }
+
+    public function test_test_send_is_rate_limited_per_shop(): void
+    {
+        $shop = $this->connectedShop('WABA1', ['923001234567']);
+        $tpl = Template::factory()->create([
+            'shop_id' => $shop->id, 'status' => TemplateStatus::Approved,
+            'body' => 'Hi {{1}}', 'components' => [['type' => 'BODY', 'text' => 'Hi {{1}}']],
+        ]);
+        Http::fake(['https://graph.facebook.com/v26.0/*/messages' => Http::response(['messages' => [['id' => 'wamid.X']]])]);
+
+        // 10 sends are allowed; the 11th is throttled.
+        for ($i = 0; $i < 10; $i++) {
+            $this->manager()->testSend($shop, $tpl, ['to' => '+923001234567', 'body' => ['1' => 'Ali']]);
+        }
+
+        $this->expectException(TestSendThrottled::class);
+        $this->manager()->testSend($shop, $tpl, ['to' => '+923001234567', 'body' => ['1' => 'Ali']]);
     }
 
     public function test_test_send_refuses_an_unapproved_template(): void

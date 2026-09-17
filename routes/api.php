@@ -50,6 +50,8 @@ Route::prefix('herald')
         Route::delete('templates/{template}', [TemplateController::class, 'destroy']);
 
         Route::get('whatsapp/connection', [WhatsAppConnectionController::class, 'show']);
+        Route::get('whatsapp/test-numbers', [WhatsAppConnectionController::class, 'testNumbers']);
+        Route::put('whatsapp/test-numbers', [WhatsAppConnectionController::class, 'setTestNumbers']);
         Route::post('whatsapp/connect/embedded', [WhatsAppConnectionController::class, 'connectEmbedded']);
         Route::post('whatsapp/connect/manual', [WhatsAppConnectionController::class, 'connectManual']);
         Route::post('whatsapp/connect/retry', [WhatsAppConnectionController::class, 'retry']);

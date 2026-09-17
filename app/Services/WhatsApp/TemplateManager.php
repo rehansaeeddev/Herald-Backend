@@ -7,13 +7,16 @@ use App\Models\Shop;
 use App\Models\Template;
 use App\Models\WhatsappConnection;
 use App\Services\WhatsApp\Concerns\InteractsWithGraphApi;
+use App\Services\WhatsApp\Exceptions\NotATestNumber;
 use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
 use App\Services\WhatsApp\Exceptions\TemplateParamsIncomplete;
 use App\Services\WhatsApp\Exceptions\TemplateShared;
+use App\Services\WhatsApp\Exceptions\TestSendThrottled;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConnected;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Reads WhatsApp message templates from Meta and mirrors them into our
@@ -28,6 +31,11 @@ use Illuminate\Support\Facades\Http;
 class TemplateManager
 {
     use InteractsWithGraphApi;
+
+    /** Test-send rate limit per shop. */
+    private const TEST_SEND_MAX_PER_MINUTE = 10;
+
+    private const TEST_SEND_DECAY_SECONDS = 60;
 
     public function __construct(
         private readonly CloudApi $cloudApi,
@@ -299,6 +307,13 @@ class TemplateManager
             throw new TemplateParamsIncomplete('Fill in every value the template needs before sending.');
         }
 
+        // A test send skips the consent gate, so it may only reach one of the
+        // merchant's own saved test numbers.
+        $this->assertTestNumber($connection, $recipient);
+
+        // Rate-limit real sends per shop so a stuck UI can't fire a burst.
+        $this->throttleTestSend($shop);
+
         $wamid = $this->cloudApi->sendTemplate(
             $connection,
             $recipient,
@@ -312,7 +327,42 @@ class TemplateManager
             'last_used_at' => now(),
         ])->save();
 
+        // Audit every test send (to a saved test number, by construction).
+        $shop->activityEvents()->create([
+            'category' => 'system',
+            'tone' => 'info',
+            'text' => "Test message sent from “{$template->name}” to {$recipient}.",
+            'meta' => [
+                'type' => 'template_test_send',
+                'template' => $template->name,
+                'to' => $recipient,
+                'wamid' => $wamid,
+            ],
+        ]);
+
         return $wamid;
+    }
+
+    private function assertTestNumber(WhatsappConnection $connection, string $recipient): void
+    {
+        $numbers = (array) ($connection->test_numbers ?? []);
+
+        if (! in_array($recipient, $numbers, true)) {
+            throw new NotATestNumber($numbers === []
+                ? 'Add a test number in WhatsApp settings before sending a test.'
+                : 'Test messages can only be sent to your saved test numbers.');
+        }
+    }
+
+    private function throttleTestSend(Shop $shop): void
+    {
+        $key = 'wa-test-send:'.$shop->id;
+
+        if (RateLimiter::tooManyAttempts($key, self::TEST_SEND_MAX_PER_MINUTE)) {
+            throw new TestSendThrottled(RateLimiter::availableIn($key));
+        }
+
+        RateLimiter::hit($key, self::TEST_SEND_DECAY_SECONDS);
     }
 
     /** POST /{waba}/message_templates — submit a new template for review. */

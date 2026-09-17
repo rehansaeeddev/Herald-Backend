@@ -38,6 +38,7 @@ class WhatsappConnection extends Model
         'quiet_hours',
         'status_reason',
         'registration_pin',
+        'test_numbers',
     ];
 
     protected $hidden = [
@@ -58,6 +59,7 @@ class WhatsappConnection extends Model
             'require_opt_in' => 'boolean',
             'allow_utility' => 'boolean',
             'allow_marketing' => 'boolean',
+            'test_numbers' => 'array',
         ];
     }
 
