@@ -5,6 +5,7 @@ use App\Http\Controllers\Herald\CheckoutController;
 use App\Http\Controllers\Herald\CommerceController;
 use App\Http\Controllers\Herald\ContactController;
 use App\Http\Controllers\Herald\CustomerController;
+use App\Http\Controllers\Herald\DashboardController;
 use App\Http\Controllers\Herald\InboxController;
 use App\Http\Controllers\Herald\MediaController;
 use App\Http\Controllers\Herald\OrderController;
@@ -27,6 +28,12 @@ Route::prefix('herald')
     ->middleware('shopify.session')
     ->group(function () {
         Route::get('shop', [ShopController::class, 'show']);
+
+        // Dashboard & activity feed data (item 35) — read-only. Metrics are
+        // shop-scoped, date-ranged aggregates; the activity feed is cursor
+        // paginated, category-filterable and exposes ids only (no PII).
+        Route::get('dashboard/metrics', [DashboardController::class, 'metrics']);
+        Route::get('activity', [DashboardController::class, 'activity']);
 
         // Inbox — read side (item 19a).
         Route::get('conversations', [InboxController::class, 'index']);
