@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\TemplateStatus;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
+use App\Services\WhatsApp\ConsentKeywords;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -86,7 +87,7 @@ class ProcessWhatsAppWebhook implements ShouldQueue
         $contactName = data_get($value, 'contacts.0.profile.name');
 
         foreach ($value['messages'] ?? [] as $message) {
-            $this->handleInbound($shop, (array) $message, is_string($contactName) ? $contactName : null);
+            $this->handleInbound($connection, (array) $message, is_string($contactName) ? $contactName : null);
         }
 
         $needsRetry = false;
@@ -100,8 +101,10 @@ class ProcessWhatsAppWebhook implements ShouldQueue
     /**
      * @param  array<string, mixed>  $message
      */
-    private function handleInbound(Shop $shop, array $message, ?string $contactName): void
+    private function handleInbound(WhatsappConnection $connection, array $message, ?string $contactName): void
     {
+        $shop = $connection->shop;
+
         $wamid = (string) ($message['id'] ?? '');
         if ($wamid === '') {
             return;
@@ -158,8 +161,10 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             'window_expires_at' => $sentAt->copy()->addDay(),
         ])->save();
 
+        // Opt-out/opt-in keywords (STOP / UNSUBSCRIBE / START …) — item 25.
+        app(ConsentKeywords::class)->apply($shop, $conversation, $contact, $connection, $body);
+
         // Hook points for later items:
-        //  - opt-out keywords (STOP / UNSUBSCRIBE) -> consent update
         //  - COD confirmation replies (item 29)
         //  - AI auto-replies (Phase 5)
     }
@@ -286,7 +291,13 @@ class ProcessWhatsAppWebhook implements ShouldQueue
         }
 
         // interactive / button / location / … — keep the type, best-effort body.
-        return [$type, data_get($message, 'button.text') ?? data_get($message, 'interactive.list_reply.title'), null, null];
+        // Covers template quick-reply buttons and both interactive reply kinds so
+        // a tapped "Stop promotions" reaches the keyword check (item 25).
+        $body = data_get($message, 'button.text')
+            ?? data_get($message, 'interactive.list_reply.title')
+            ?? data_get($message, 'interactive.button_reply.title');
+
+        return [$type, $body, null, null];
     }
 
     private function preview(string $type, ?string $body): string

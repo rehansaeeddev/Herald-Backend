@@ -10,12 +10,12 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 |-------|-------|------|--------|
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
-| 2. WhatsApp core & inbox | 11 | 10 | 🟡 In progress |
+| 2. WhatsApp core & inbox | 11 | 11 | ✅ Done |
 | 3. Carts, orders, automations, campaigns | 10 | 0 | ⬜ |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **51** | **24** | **0 in progress · 27 to do** |
+| **Total** | **51** | **25** | **0 in progress · 26 to do** |
 
 ---
 
@@ -39,7 +39,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **13.** Test inside the real Shopify admin — verified on oveelab.myshopify.com (session-token auth + token exchange work end to end)
 - [x] **14.** `git init` + first commit; stopped tests writing to `storage/logs/laravel.log`
 
-## Phase 2 — WhatsApp core & inbox ⬜
+## Phase 2 — WhatsApp core & inbox ✅
 
 - [x] **15.** Tables: WhatsApp connection, contacts, conversations, messages, templates, activity log — migrations, models, factories, tests (verified on SQLite + MySQL)
 - [x] **16.** WhatsApp Cloud API client: send text/template/media messages, mark read, upload & download media — client, typed exceptions, test-creds command, tests
@@ -57,7 +57,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
   - [x] **23a.** List, stats, bulk consent — DB-side list (filter/search/whitelisted sort + `id` tie-breaker, pagination), stats endpoint, bulk consent (subscribe needs `confirm_consent`), audit event
   - [x] **23b.** CSV import — queued job + per-row report, dedup by (shop, wa_id), tag merge, consent gating (`none`→`subscribed` only, with confirmation), one running import per shop, BOM/`;`/non-UTF-8 handling
 - [x] **24.** Real handling for the GDPR customer webhooks, now that customer data is stored — customers/redact (match by shopify_customer_id/email/phone→wa_id, hard-delete + cascade), customers/data_request (+ `GET /contacts/{id}/export`), shop/redact sweeps import files; audit events + logs are ids-only; import reports mask phones and are pruned after 30 days
-- [ ] **25.** STOP/UNSUBSCRIBE keywords: auto-opt-out on inbound STOP/UNSUBSCRIBE (and opt back in with START), from the Meta webhook
+- [x] **25.** STOP/UNSUBSCRIBE keywords: auto-opt-out on inbound STOP/UNSUBSCRIBE (and opt back in with START), from the Meta webhook — `ConsentKeywords` service (exact match, incl. button/interactive replies), keyword-sourced consent + ids-only audit, one-time confirmation (lang file, only on an actual change)
 
 ## Phase 3 — Carts, orders, automations, campaigns ⬜
 
@@ -68,7 +68,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [ ] **30.** Cash-on-delivery (COD) confirmation flow: send the message and handle the reply
 - [ ] **31.** Automations: create, configure, turn on/off, and send automatically when triggered
 - [ ] **32.** Segments: create, delete, work out which contacts belong to each
-- [ ] **33.** Campaigns: create, send now, schedule
+- [ ] **33.** Campaigns: create, send now, schedule — a contact opt-out (item 25) must cancel that contact's pending/scheduled marketing sends (campaigns + automations)
 - [ ] **34.** Laravel queue & scheduler to replace the Node poller, so no message goes out twice
 - [ ] **35.** Data for the dashboard and activity feed
 

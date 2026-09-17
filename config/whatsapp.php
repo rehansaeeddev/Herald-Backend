@@ -35,6 +35,10 @@ return [
 
     'http_timeout' => (int) env('WHATSAPP_HTTP_TIMEOUT', 20),
 
+    // Auto-reply with a confirmation when a STOP/START keyword changes a
+    // contact's consent (item 25). Only fires on an actual change.
+    'consent_autoreply' => (bool) env('WHATSAPP_CONSENT_AUTOREPLY', true),
+
     // Hard ceiling for a media download (bytes). Meta's own max is 100 MB.
     'max_media_bytes' => (int) env('WHATSAPP_MAX_MEDIA_BYTES', 100 * 1024 * 1024),
 
