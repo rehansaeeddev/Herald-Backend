@@ -3,6 +3,7 @@
 namespace App\Services\Shopify;
 
 use App\Models\Shop;
+use App\Services\Commerce\RecoveryScheduler;
 use App\Services\WhatsApp\Exceptions\CountryCodeRequired;
 use App\Services\WhatsApp\Exceptions\InvalidPhoneNumber;
 use App\Services\WhatsApp\PhoneNumber;
@@ -21,7 +22,10 @@ use Throwable;
  */
 class CommerceIngest
 {
-    public function __construct(private readonly PhoneNumber $phoneNumber) {}
+    public function __construct(
+        private readonly PhoneNumber $phoneNumber,
+        private readonly RecoveryScheduler $recovery,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $payload
@@ -67,8 +71,8 @@ class CommerceIngest
 
         $checkout->save();
 
-        // Hook (item 28): if still open and we have a wa_id, enqueue cart-recovery
-        // sends from the shop's active cart_abandoned automations.
+        // Enqueue cart-recovery sends (guarded internally on open + wa_id).
+        $this->recovery->scheduleForCheckout($shop, $checkout);
     }
 
     /**
@@ -115,7 +119,11 @@ class CommerceIngest
 
         $this->flipRecoveredCheckout($shop, $payload, $orderId);
 
-        // Hook (item 28): cancel this checkout's pending recovery sends.
+        // The cart converted — cancel its still-pending recovery sends.
+        $this->recovery->cancelForCheckout($shop, [
+            $this->stringOrNull(data_get($payload, 'checkout_id')),
+            $this->stringOrNull(data_get($payload, 'checkout_token')),
+        ]);
     }
 
     /**

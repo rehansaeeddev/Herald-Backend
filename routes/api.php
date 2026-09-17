@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Herald\CheckoutController;
 use App\Http\Controllers\Herald\ContactController;
 use App\Http\Controllers\Herald\CustomerController;
 use App\Http\Controllers\Herald\InboxController;
@@ -39,6 +40,9 @@ Route::prefix('herald')
 
         // Shopify customer search (item 21).
         Route::get('customers/search', [CustomerController::class, 'search']);
+
+        // Abandoned checkout — manual recovery (item 28).
+        Route::post('checkouts/{checkout}/recover', [CheckoutController::class, 'recover']);
 
         // Contacts — list, stats, bulk consent (item 23a).
         Route::get('contacts', [ContactController::class, 'index']);

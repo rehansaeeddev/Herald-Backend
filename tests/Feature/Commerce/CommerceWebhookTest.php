@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Commerce;
 
+use App\Models\Automation;
 use App\Models\Checkout;
 use App\Models\Order;
+use App\Models\ScheduledSend;
 use App\Models\Shop;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\InteractsWithShopify;
@@ -162,5 +164,31 @@ class CommerceWebhookTest extends TestCase
         $this->postWebhook('/webhooks/orders', $this->orderPayload())->assertStatus(200);
 
         $this->assertDatabaseCount('orders', 0);
+    }
+
+    public function test_abandoned_checkout_enqueues_recovery_when_an_automation_is_active(): void
+    {
+        $shop = $this->installedShop();
+        Automation::factory()->active()->create([
+            'shop_id' => $shop->id, 'trigger' => 'cart_abandoned',
+            'config' => ['templateName' => 'cart_reminder_1', 'delayMinutes' => 60],
+        ]);
+
+        $this->postWebhook('/webhooks/checkouts', $this->checkoutPayload())->assertStatus(200);
+
+        $this->assertSame(1, $shop->scheduledSends()->where('status', 'pending')->count());
+    }
+
+    public function test_order_webhook_cancels_the_checkouts_pending_recovery(): void
+    {
+        $shop = $this->installedShop();
+        $send = ScheduledSend::factory()->create([
+            'shop_id' => $shop->id, 'status' => 'pending', 'dedupe_key' => 'auto:987654321:5',
+        ]);
+
+        // The order references the checkout by id.
+        $this->postWebhook('/webhooks/orders', $this->orderPayload(['checkout_id' => 987654321]))->assertStatus(200);
+
+        $this->assertSame('cancelled', $send->fresh()->status);
     }
 }
