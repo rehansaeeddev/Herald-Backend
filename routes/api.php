@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Herald\InboxController;
+use App\Http\Controllers\Herald\MediaController;
 use App\Http\Controllers\Herald\ShopController;
 use App\Http\Controllers\Herald\WhatsAppConnectionController;
 use Illuminate\Support\Facades\Route;
@@ -29,6 +30,9 @@ Route::prefix('herald')
         Route::post('conversations/{conversation}/read', [InboxController::class, 'markRead']);
         Route::post('conversations/{conversation}/resolve', [InboxController::class, 'resolve']);
         Route::post('conversations/{conversation}/opt-in', [InboxController::class, 'optIn']);
+
+        // Media proxy (item 20).
+        Route::get('media/{mediaId}', [MediaController::class, 'show']);
 
         Route::get('whatsapp/connection', [WhatsAppConnectionController::class, 'show']);
         Route::post('whatsapp/connect/embedded', [WhatsAppConnectionController::class, 'connectEmbedded']);
