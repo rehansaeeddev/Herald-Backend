@@ -17,6 +17,14 @@ return [
 
     'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v26.0'),
 
+    // Meta app credentials — used for OAuth (Embedded Signup code exchange,
+    // debug_token, and the fb_exchange_token refresh). Not per-shop.
+    'app_id' => env('WHATSAPP_APP_ID'),
+    'app_secret' => env('WHATSAPP_APP_SECRET'),
+
+    // Refresh a stored token when its real expiry is within this many days.
+    'refresh_threshold_days' => (int) env('WHATSAPP_REFRESH_THRESHOLD_DAYS', 7),
+
     'http_timeout' => (int) env('WHATSAPP_HTTP_TIMEOUT', 20),
 
     // Hard ceiling for a media download (bytes). Meta's own max is 100 MB.

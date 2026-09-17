@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -35,22 +36,34 @@ class WhatsappConnection extends Model
         'allow_marketing',
         'default_language',
         'quiet_hours',
+        'status_reason',
+        'registration_pin',
     ];
 
     protected $hidden = [
         'access_token',
+        'registration_pin',
     ];
+
+    /** Expose whether a token exists, never the token itself. */
+    protected $appends = ['has_token'];
 
     protected function casts(): array
     {
         return [
             // Encrypted at rest with APP_KEY, decrypted transparently in code.
             'access_token' => 'encrypted',
+            'registration_pin' => 'encrypted',
             'token_expires_at' => 'datetime',
             'require_opt_in' => 'boolean',
             'allow_utility' => 'boolean',
             'allow_marketing' => 'boolean',
         ];
+    }
+
+    protected function hasToken(): Attribute
+    {
+        return Attribute::make(get: fn (): bool => filled($this->access_token));
     }
 
     public function shop(): BelongsTo
