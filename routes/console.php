@@ -18,3 +18,11 @@ Schedule::command('whatsapp:sync-templates')->daily();
 // Delete contact import records (with their masked-phone reports) after 30 days
 // (item 24, data minimisation).
 Schedule::command('contacts:prune-imports')->daily();
+
+// Drain the automation/campaign send queue every minute (item 34). withoutOverlapping(10)
+// caps the run lock at 10 min so a crashed run can't block the queue for the default
+// 24h; onOneServer keeps a single scheduler firing it across replicas.
+Schedule::command('herald:process-scheduled-sends')
+    ->everyMinute()
+    ->withoutOverlapping(10)
+    ->onOneServer();

@@ -45,4 +45,12 @@ return [
     // Hard ceiling for a media download (bytes). Meta's own max is 100 MB.
     'max_media_bytes' => (int) env('WHATSAPP_MAX_MEDIA_BYTES', 100 * 1024 * 1024),
 
+    // Scheduled-send queue worker (item 34).
+    // A send's shelf life: enqueued run_at + this many hours (past it → cancelled).
+    'send_ttl_hours' => (int) env('WHATSAPP_SEND_TTL_HOURS', 24),
+    // Retry delays after a failed send attempt; when they run out the row fails.
+    'send_backoff_minutes' => [5, 15, 45],
+    // How far to push a send that can't go out yet (offline / reauth).
+    'send_postpone_minutes' => (int) env('WHATSAPP_SEND_POSTPONE_MINUTES', 15),
+
 ];

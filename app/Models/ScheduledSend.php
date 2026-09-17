@@ -30,6 +30,7 @@ class ScheduledSend extends Model
         'language',
         'variables',
         'run_at',
+        'expires_at',
         'status',
         'attempts',
         'claimed_at',
@@ -44,8 +45,30 @@ class ScheduledSend extends Model
             'variables' => 'array',
             'attempts' => 'integer',
             'run_at' => 'datetime',
+            'expires_at' => 'datetime',
             'claimed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * A cart-recovery send (item 29), keyed `auto:{checkout_id}:{automation_id}`.
+     * Deliberately distinct from item 31's `order:…` and item 33's `campaign:…`
+     * keys, so only real recovery sends get the cart-still-open re-check.
+     */
+    public function isCartRecovery(): bool
+    {
+        return $this->kind === 'automation_send'
+            && str_starts_with((string) $this->dedupe_key, 'auto:');
+    }
+
+    /** The checkout id embedded in a recovery send's dedupe key, else null. */
+    public function recoveryCheckoutId(): ?string
+    {
+        if (! $this->isCartRecovery()) {
+            return null;
+        }
+
+        return explode(':', (string) $this->dedupe_key)[1] ?? null;
     }
 
     public function shop(): BelongsTo

@@ -17,7 +17,7 @@ class RecoveryScheduler
      * Enqueue recovery sends for a still-open checkout. Idempotent: a repeated
      * webhook keeps the original job (the dedupe_key stays unique per shop).
      *
-     * @return int  number of NEW sends enqueued
+     * @return int number of NEW sends enqueued
      */
     public function scheduleForCheckout(Shop $shop, Checkout $checkout): int
     {
@@ -40,6 +40,7 @@ class RecoveryScheduler
 
             $delay = (int) data_get($automation->config, 'delayMinutes', 60);
             $language = (string) data_get($automation->config, 'language', 'en_US');
+            $runAt = now()->addMinutes($delay);
 
             $send = $shop->scheduledSends()->firstOrCreate(
                 ['dedupe_key' => "auto:{$checkout->checkout_id}:{$automation->id}"],
@@ -55,7 +56,8 @@ class RecoveryScheduler
                     'template_name' => $template,
                     'language' => $language,
                     'variables' => [],
-                    'run_at' => now()->addMinutes($delay),
+                    'run_at' => $runAt,
+                    'expires_at' => $runAt->copy()->addHours((int) config('whatsapp.send_ttl_hours', 24)),
                     'status' => 'pending',
                 ],
             );
@@ -73,7 +75,7 @@ class RecoveryScheduler
      * order references the checkout by id or token, so pass both.
      *
      * @param  array<int, ?string>  $checkoutKeys
-     * @return int  number of sends cancelled
+     * @return int number of sends cancelled
      */
     public function cancelForCheckout(Shop $shop, array $checkoutKeys): int
     {

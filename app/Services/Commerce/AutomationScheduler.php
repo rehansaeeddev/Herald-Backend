@@ -96,6 +96,7 @@ class AutomationScheduler
 
         foreach ($steps as $step) {
             $cumulative += $step['delay_minutes']; // delay is measured from the previous step
+            $runAt = now()->addMinutes($cumulative);
 
             $send = $shop->scheduledSends()->firstOrCreate(
                 ['dedupe_key' => "order:{$order->order_id}:auto:{$automation->id}:{$step['position']}"],
@@ -110,7 +111,8 @@ class AutomationScheduler
                     'template_name' => $step['template_name'],
                     'language' => $language,
                     'variables' => [],
-                    'run_at' => now()->addMinutes($cumulative),
+                    'run_at' => $runAt,
+                    'expires_at' => $runAt->copy()->addHours((int) config('whatsapp.send_ttl_hours', 24)),
                     'status' => 'pending',
                 ],
             );

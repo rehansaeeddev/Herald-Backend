@@ -6,6 +6,7 @@ use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
+use App\Services\Commerce\SendQueue;
 use App\Services\WhatsApp\Concerns\HandlesInboundKeywords;
 
 /**
@@ -26,7 +27,10 @@ class ConsentKeywords
 
     private const OPT_IN = ['start', 'subscribe', 'resume', 'unstop'];
 
-    public function __construct(private readonly CloudApi $cloudApi) {}
+    public function __construct(
+        private readonly CloudApi $cloudApi,
+        private readonly SendQueue $sendQueue,
+    ) {}
 
     /** @return 'opt_out'|'opt_in'|null */
     public function intent(?string $body): ?string
@@ -62,6 +66,12 @@ class ConsentKeywords
             'opt_in_source' => $intent === 'opt_in' ? 'keyword' : null,
             'opt_in_at' => $intent === 'opt_in' ? now() : null,
         ])->save();
+
+        // Opting out cancels any marketing sends still queued for this contact
+        // (item 34) — a recovery nudge or campaign must not follow a STOP.
+        if ($intent === 'opt_out') {
+            $this->sendQueue->cancelPendingMarketing($shop, $contact);
+        }
 
         // Audit trail carries ids only — never a name or number.
         $shop->activityEvents()->create([
