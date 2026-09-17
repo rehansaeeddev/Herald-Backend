@@ -2,6 +2,7 @@
 
 namespace App\Services\Shopify;
 
+use App\Jobs\SyncShopDetails;
 use App\Models\Shop;
 use App\Services\Shopify\Exceptions\InvalidSessionToken;
 use App\Services\Shopify\Exceptions\ShopifyAuthException;
@@ -59,6 +60,11 @@ final class ShopAuthenticator
             }
 
             $shop->save();
+
+            if ($isFreshInstall) {
+                // Pull the shop's profile (name, currency, timezone, country).
+                SyncShopDetails::dispatch($shop->id);
+            }
 
             return $shop;
         });

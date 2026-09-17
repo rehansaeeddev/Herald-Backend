@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Herald;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\ContactResource;
 use App\Http\Resources\ConversationResource;
 use App\Http\Resources\MessageResource;
 use App\Models\Shop;
 use App\Services\WhatsApp\Exceptions\CategoryDisabled;
+use App\Services\WhatsApp\Exceptions\CountryCodeRequired;
+use App\Services\WhatsApp\Exceptions\InvalidPhoneNumber;
 use App\Services\WhatsApp\Exceptions\NotOptedIn;
 use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
 use App\Services\WhatsApp\Exceptions\WhatsAppApiException;
@@ -140,6 +143,59 @@ class InboxController extends Controller
         }
 
         return response()->json(['message' => new MessageResource($message)], 201);
+    }
+
+    /** Start (or reopen) a thread with a customer. */
+    public function start(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'wa_id' => ['required', 'string', 'max:40'],
+            'name' => ['nullable', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'email' => ['nullable', 'email', 'max:255'],
+            'shopify_customer_id' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        try {
+            $conversation = $this->inbox->start($this->shop($request), $data);
+        } catch (CountryCodeRequired $e) {
+            return $this->error('country_code_required', $e->getMessage(), 422);
+        } catch (InvalidPhoneNumber $e) {
+            return $this->error('invalid_phone', $e->getMessage(), 422);
+        }
+
+        return response()->json(['conversation' => new ConversationResource($conversation)], 201);
+    }
+
+    public function markRead(Request $request, string $conversation): JsonResponse
+    {
+        $shop = $this->shop($request);
+        $this->inbox->markRead($shop, $shop->conversations()->findOrFail($conversation));
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function resolve(Request $request, string $conversation): JsonResponse
+    {
+        $shop = $this->shop($request);
+        $model = $shop->conversations()->findOrFail($conversation);
+        $this->inbox->resolve($model);
+
+        return response()->json(['conversation' => new ConversationResource($model->refresh())]);
+    }
+
+    public function optIn(Request $request, string $conversation): JsonResponse
+    {
+        $data = $request->validate([
+            'opt_in' => ['required', 'boolean'],
+            'source' => ['nullable', 'string', 'max:40'],
+        ]);
+
+        $shop = $this->shop($request);
+        $model = $shop->conversations()->with('contact')->findOrFail($conversation);
+        $contact = $this->inbox->setOptIn($shop, $model, (bool) $data['opt_in'], $data['source'] ?? 'manual');
+
+        return response()->json(['contact' => new ContactResource($contact)]);
     }
 
     private function validateMedia(UploadedFile $file): MediaType

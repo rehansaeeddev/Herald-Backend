@@ -23,8 +23,12 @@ Route::prefix('herald')
         // Inbox — read side (item 19a).
         Route::get('conversations', [InboxController::class, 'index']);
         Route::get('conversations/{conversation}', [InboxController::class, 'show']);
-        // Inbox — reply (item 19b).
+        // Inbox — write side (item 19b).
+        Route::post('conversations', [InboxController::class, 'start']);
         Route::post('conversations/{conversation}/messages', [InboxController::class, 'reply']);
+        Route::post('conversations/{conversation}/read', [InboxController::class, 'markRead']);
+        Route::post('conversations/{conversation}/resolve', [InboxController::class, 'resolve']);
+        Route::post('conversations/{conversation}/opt-in', [InboxController::class, 'optIn']);
 
         Route::get('whatsapp/connection', [WhatsAppConnectionController::class, 'show']);
         Route::post('whatsapp/connect/embedded', [WhatsAppConnectionController::class, 'connectEmbedded']);

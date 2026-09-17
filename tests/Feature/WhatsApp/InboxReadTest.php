@@ -58,7 +58,7 @@ class InboxReadTest extends TestCase
         $unread = $this->conversationFor($shop, ['unread' => true, 'status' => 'open']);
         $this->conversationFor($shop, ['unread' => false, 'status' => 'open']);
         $closed = $this->conversationFor($shop, ['status' => 'closed', 'unread' => false]);
-        $named = $this->conversationFor($shop, [], ['name' => 'Zzqxwv Uniquecontact']);
+        $named = $this->conversationFor($shop, ['unread' => false, 'status' => 'open'], ['name' => 'Zzqxwv Uniquecontact']);
 
         $this->withToken($this->sessionToken())->getJson('/api/herald/conversations?unread=1')
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $unread->id);

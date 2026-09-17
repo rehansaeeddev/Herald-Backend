@@ -24,6 +24,11 @@ class ProcessWhatsAppWebhook implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
+    public int $tries = 5;
+
+    /** Seconds to wait before retrying when an outbound message isn't stored yet. */
+    private const RETRY_DELAY = 10;
+
     /**
      * @param  array<string, mixed>  $payload
      */
@@ -31,17 +36,27 @@ class ProcessWhatsAppWebhook implements ShouldQueue
 
     public function handle(): void
     {
+        $needsRetry = false;
+
         foreach ($this->payload['entry'] ?? [] as $entry) {
             foreach ($entry['changes'] ?? [] as $change) {
-                $this->handleChange($change['value'] ?? []);
+                $needsRetry = $this->handleChange($change['value'] ?? []) || $needsRetry;
             }
+        }
+
+        // A status can arrive before our synchronous send has stored the wamid.
+        // The job is idempotent, so retry the whole thing a few times with a
+        // delay rather than dropping the status update.
+        if ($needsRetry && $this->job !== null && $this->attempts() < $this->tries) {
+            $this->release(self::RETRY_DELAY);
         }
     }
 
     /**
      * @param  array<string, mixed>  $value
+     * @return bool  whether a status referenced a not-yet-stored message
      */
-    private function handleChange(array $value): void
+    private function handleChange(array $value): bool
     {
         $phoneNumberId = data_get($value, 'metadata.phone_number_id');
 
@@ -55,7 +70,7 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             // Unknown number: log and drop. Never fall back to another shop.
             Log::info('WhatsApp webhook for an unknown number, dropped.', ['phone_number_id' => $phoneNumberId]);
 
-            return;
+            return false;
         }
 
         $shop = $connection->shop;
@@ -65,9 +80,12 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             $this->handleInbound($shop, (array) $message, is_string($contactName) ? $contactName : null);
         }
 
+        $needsRetry = false;
         foreach ($value['statuses'] ?? [] as $status) {
-            $this->handleStatus($shop, (array) $status);
+            $needsRetry = $this->handleStatus($shop, (array) $status) || $needsRetry;
         }
+
+        return $needsRetry;
     }
 
     /**
@@ -135,12 +153,16 @@ class ProcessWhatsAppWebhook implements ShouldQueue
     /**
      * @param  array<string, mixed>  $status
      */
-    private function handleStatus(Shop $shop, array $status): void
+    private function handleStatus(Shop $shop, array $status): bool
     {
         $wamid = (string) ($status['id'] ?? '');
+        if ($wamid === '') {
+            return false;
+        }
+
         $message = $shop->messages()->where('wa_message_id', $wamid)->first();
         if ($message === null) {
-            return;
+            return true; // outbound not stored yet — signal a retry
         }
 
         $new = (string) ($status['status'] ?? '');
@@ -152,7 +174,7 @@ class ProcessWhatsAppWebhook implements ShouldQueue
                 'error_reason' => trim(((string) data_get($error, 'code', '')).': '.((string) data_get($error, 'title', '')), ': '),
             ])->save();
 
-            return;
+            return false;
         }
 
         // Only move a status forward — Meta can deliver these out of order.
@@ -160,6 +182,8 @@ class ProcessWhatsAppWebhook implements ShouldQueue
         if (($rank[$new] ?? 0) > ($rank[$message->status] ?? 0)) {
             $message->forceFill(['status' => $new])->save();
         }
+
+        return false;
     }
 
     /**

@@ -166,4 +166,17 @@ class ProcessWhatsAppWebhookTest extends TestCase
         $this->assertSame('failed', $message->status);
         $this->assertStringContainsString('131026', (string) $message->error_reason);
     }
+
+    public function test_status_for_an_unstored_wamid_releases_the_job_to_retry(): void
+    {
+        $this->connectedShop('PN');
+
+        $job = new ProcessWhatsAppWebhook($this->statuses('PN', 'wamid.MISSING', 'delivered'));
+        $queueJob = \Mockery::mock(\Illuminate\Contracts\Queue\Job::class);
+        $queueJob->shouldReceive('attempts')->andReturn(1);
+        $queueJob->shouldReceive('release')->once();
+        $job->setJob($queueJob);
+
+        $job->handle();
+    }
 }

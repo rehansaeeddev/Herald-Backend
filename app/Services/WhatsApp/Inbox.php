@@ -27,6 +27,7 @@ class Inbox
     public function __construct(
         private readonly CloudApi $cloudApi,
         private readonly Connector $connector,
+        private readonly PhoneNumber $phone,
     ) {}
 
     /**
@@ -123,6 +124,103 @@ class Inbox
             'media' => $this->sendMedia($connection, $to, $input, $message),
             default => throw new \InvalidArgumentException("Unknown reply type: {$type}"),
         });
+    }
+
+    /**
+     * Start (or reopen) a thread with a customer. Not a consent event — never
+     * touches opt-in. Normalizes the number to one canonical contact.
+     *
+     * @param  array<string, mixed>  $input  wa_id + optional name/phone/email/shopify_customer_id
+     */
+    public function start(Shop $shop, array $input): Conversation
+    {
+        // Lazy fallback: parsing a local number needs the shop's country.
+        if ($shop->country_code === null) {
+            \App\Jobs\SyncShopDetails::dispatchSync($shop->id);
+            $shop->refresh();
+        }
+
+        $waId = $this->phone->normalize($shop, (string) $input['wa_id']);
+
+        $contact = $shop->contacts()->firstOrCreate(['wa_id' => $waId]);
+        $details = array_filter([
+            'name' => $input['name'] ?? null,
+            'phone' => $input['phone'] ?? null,
+            'email' => $input['email'] ?? null,
+            'shopify_customer_id' => $input['shopify_customer_id'] ?? null,
+        ], fn ($value) => $value !== null);
+        if ($details !== []) {
+            $contact->fill($details)->save();
+        }
+
+        // One thread per contact; reopen it if it was closed.
+        $conversation = $shop->conversations()->firstOrCreate(
+            ['contact_id' => $contact->id],
+            ['status' => 'open', 'last_message_at' => now()],
+        );
+        if ($conversation->status === 'closed') {
+            $conversation->forceFill(['status' => 'open'])->save();
+        }
+
+        return $conversation->load('contact');
+    }
+
+    /**
+     * Mark a thread read: clear unread, flip its inbound messages to read, and
+     * send a single read receipt for the latest inbound message (Meta marks the
+     * earlier ones read automatically). Best-effort on the receipt.
+     */
+    public function markRead(Shop $shop, Conversation $conversation): void
+    {
+        $conversation->forceFill(['unread' => false])->save();
+
+        $shop->messages()
+            ->where('conversation_id', $conversation->id)
+            ->where('direction', 'inbound')
+            ->where('status', '!=', 'read')
+            ->update(['status' => 'read']);
+
+        $latest = $shop->messages()
+            ->where('conversation_id', $conversation->id)
+            ->where('direction', 'inbound')
+            ->whereNotNull('wa_message_id')
+            ->orderByDesc('id')
+            ->first();
+
+        $connection = $shop->loadMissing('whatsappConnection')->whatsappConnection;
+        if ($latest !== null && $connection !== null && $connection->status === 'connected') {
+            try {
+                $this->cloudApi->markRead($connection, (string) $latest->wa_message_id);
+            } catch (WhatsAppApiException) {
+                // read receipts are best-effort
+            }
+        }
+    }
+
+    public function resolve(Conversation $conversation): void
+    {
+        $conversation->forceFill(['status' => 'closed', 'unread' => false])->save();
+    }
+
+    /** Record (or withdraw) a contact's consent, with source, timestamp, and a log. */
+    public function setOptIn(Shop $shop, Conversation $conversation, bool $optIn, string $source = 'manual'): Contact
+    {
+        $conversation->loadMissing('contact');
+        $contact = $conversation->contact;
+
+        $contact->forceFill([
+            'consent_status' => $optIn ? 'subscribed' : 'unsubscribed',
+            'opt_in_source' => $optIn ? $source : null,
+            'opt_in_at' => $optIn ? now() : null,
+        ])->save();
+
+        $shop->activityEvents()->create([
+            'category' => 'system',
+            'tone' => 'info',
+            'text' => ($optIn ? 'Opted in: ' : 'Opted out: ').($contact->name ?? $contact->wa_id),
+        ]);
+
+        return $contact;
     }
 
     // ---- internals --------------------------------------------------------
