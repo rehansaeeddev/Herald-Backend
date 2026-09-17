@@ -163,4 +163,36 @@ class Shop extends Model
     {
         return $this->hasMany(ActivityEvent::class);
     }
+
+    // ---- Phase 3 -----------------------------------------------------------
+
+    public function checkouts(): HasMany
+    {
+        return $this->hasMany(Checkout::class);
+    }
+
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class);
+    }
+
+    public function automations(): HasMany
+    {
+        return $this->hasMany(Automation::class);
+    }
+
+    public function segments(): HasMany
+    {
+        return $this->hasMany(Segment::class);
+    }
+
+    public function campaigns(): HasMany
+    {
+        return $this->hasMany(Campaign::class);
+    }
+
+    public function scheduledSends(): HasMany
+    {
+        return $this->hasMany(ScheduledSend::class);
+    }
 }

@@ -11,11 +11,11 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
 | 2. WhatsApp core & inbox | 11 | 11 | ✅ Done |
-| 3. Carts, orders, automations, campaigns | 10 | 0 | ⬜ |
+| 3. Carts, orders, automations, campaigns | 10 | 1 | 🟡 In progress |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **51** | **25** | **0 in progress · 26 to do** |
+| **Total** | **51** | **26** | **0 in progress · 25 to do** |
 
 ---
 
@@ -59,9 +59,9 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [x] **24.** Real handling for the GDPR customer webhooks, now that customer data is stored — customers/redact (match by shopify_customer_id/email/phone→wa_id, hard-delete + cascade), customers/data_request (+ `GET /contacts/{id}/export`), shop/redact sweeps import files; audit events + logs are ids-only; import reports mask phones and are pruned after 30 days
 - [x] **25.** STOP/UNSUBSCRIBE keywords: auto-opt-out on inbound STOP/UNSUBSCRIBE (and opt back in with START), from the Meta webhook — `ConsentKeywords` service (exact match, incl. button/interactive replies), keyword-sourced consent + ids-only audit, one-time confirmation (lang file, only on an actual change)
 
-## Phase 3 — Carts, orders, automations, campaigns ⬜
+## Phase 3 — Carts, orders, automations, campaigns 🟡
 
-- [ ] **26.** Tables: checkouts, orders, automations and their steps, segments, campaigns — GDPR: `customers/redact` (item 24) must also delete that customer's orders and cancel their pending sends once these tables exist
+- [x] **26.** Tables: checkouts, orders, automations and their steps, segments, campaigns — migrations, models, factories, schema test; the send queue is `scheduled_sends` (dedupe-unique per shop, `is_marketing`, contact/message FKs, `claimed_at`). GDPR: `customers/redact` (item 24) must also delete that customer's orders and cancel their pending sends — `shopify_customer_id` is on checkouts/orders for that; wiring lands with the order handling
 - [ ] **27.** Webhooks: `checkouts/create` & `checkouts/update`; `orders/create`, `orders/paid`, `orders/updated`
 - [ ] **28.** One-time import of existing carts and orders from Shopify
 - [ ] **29.** Abandoned cart recovery, both manual and automatic
