@@ -12,10 +12,10 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 1. Shopify auth | 10 | 10 | ✅ Done |
 | 2. WhatsApp core & inbox | 11 | 11 | ✅ Done |
 | 3. Carts, orders, automations, campaigns | 10 | 10 | ✅ Done |
-| 4. React frontend on Laravel | 5 | 0 | ⬜ |
+| 4. React frontend on Laravel | 5 | 1 | 🟡 In progress |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **51** | **35** | **0 in progress · 16 to do** |
+| **Total** | **51** | **36** | **0 in progress · 15 to do** |
 
 ---
 
@@ -75,9 +75,9 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
   - Respect quiet hours by POSTPONING sends (reschedule `run_at`), never dropping them
 - [x] **35.** Data for the dashboard and activity feed — `GET /dashboard/metrics?from&to` (range-filtered, grouped SQL): conversations+unread, contacts by consent, carts recovered + recovery revenue, COD pending/confirmed/declined, messages sent/delivered/read/failed; `GET /activity?cursor&category` — cursor-paginated activity feed, category-filtered, ids-only (no PII). Bad range/category → `{code,message,field}` 422
 
-## Phase 4 — React frontend on Laravel ⬜
+## Phase 4 — React frontend on Laravel 🟡
 
-- [ ] **36.** Move the UI into a React app (Vite) that Laravel serves
+- [x] **36.** Move the UI into a React app (Vite) that Laravel serves — React 19 + React Router 7 + TypeScript in `resources/js/`, built by Vite, mounted into the embedded shell; Polaris web components + App Bridge from the CDN (no `@shopify/polaris` — front-runs item 39). `/` → `/app` redirect keeps the whole query string; `/app/*` catch-all serves the shell for deep links. `AppLayout` renders `<ui-nav-menu>` with click-interception → React Router (href kept for middle/ctrl-click, first item is `rel=home`); 11 page stubs + NotFound catch-all + top-level ErrorBoundary + JSX typings for `<s-*>`/`<ui-*>`. Setup Wizard off the nav (Dashboard links it). Verified: build + typecheck pass, loads/routes locally; in-admin iframe check is the tunnel step (README)
 - [ ] **37.** Shared helper for calling the Laravel API
 - [ ] **38.** Port the 11 active pages: Dashboard, Connection, Inbox, Contacts, Carts & orders, Automations (with the builder), Campaigns, Segments, Templates (with the editor), Settings, Setup wizard
 - [ ] **39.** Swap Polaris React (retired by Shopify) for Polaris web components
