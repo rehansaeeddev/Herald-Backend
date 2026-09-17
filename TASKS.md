@@ -10,12 +10,12 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 |-------|-------|------|--------|
 | 0. Decisions & setup | 4 | 4 | ✅ Done |
 | 1. Shopify auth | 10 | 10 | ✅ Done |
-| 2. WhatsApp core & inbox | 10 | 0 | ⬜ Next |
+| 2. WhatsApp core & inbox | 10 | 0 | 🟡 In progress |
 | 3. Carts, orders, automations, campaigns | 10 | 0 | ⬜ |
 | 4. React frontend on Laravel | 5 | 0 | ⬜ |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **50** | **14** | **0 in progress · 36 to do** |
+| **Total** | **50** | **14** | **1 in progress · 35 to do** |
 
 ---
 
@@ -41,7 +41,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 
 ## Phase 2 — WhatsApp core & inbox ⬜
 
-- [ ] **15.** Tables: WhatsApp connection, contacts, conversations, messages, templates, activity log
+- [ ] 🟡 **15.** Tables: WhatsApp connection, contacts, conversations, messages, templates, activity log — *migrations + schema test done; Eloquent models/factories next*
 - [ ] **16.** WhatsApp Cloud API client: send text/template/media messages, mark read, upload & download media
 - [ ] **17.** Connecting WhatsApp: Meta embedded signup, manual connect, refresh the 60-day token, disconnect
 - [ ] **18.** Meta webhook (`/webhooks/whatsapp`): signature check, incoming messages, delivery statuses
