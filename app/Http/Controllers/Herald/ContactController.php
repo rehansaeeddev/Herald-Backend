@@ -11,6 +11,7 @@ use App\Services\Contacts\ContactDirectory;
 use App\Services\Contacts\ContactImporter;
 use App\Services\Contacts\Exceptions\EmptyImport;
 use App\Services\Contacts\Exceptions\NoPhoneColumn;
+use App\Support\SearchTerm;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -39,7 +40,8 @@ class ContactController extends Controller
 
         $paginator = $this->contacts->paginate($this->shop($request), [
             'consent' => $data['consent'] ?? null,
-            'search' => $data['q'] ?? null,
+            // Under 3 chars we don't filter — no full-table LIKE for "a" (global rule).
+            'search' => SearchTerm::usable($data['q'] ?? null),
             'sort' => $data['sort'] ?? null,
             'dir' => $data['dir'] ?? null,
             'per_page' => $data['per_page'] ?? 25,

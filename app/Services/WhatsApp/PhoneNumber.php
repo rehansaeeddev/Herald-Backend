@@ -45,4 +45,28 @@ class PhoneNumber
 
         return ltrim($util->format($parsed, PhoneNumberFormat::E164), '+');
     }
+
+    /**
+     * The ISO 3166-1 alpha-2 region for an E.164 number (digits, with or without
+     * '+'), or null if it can't be determined. Computed, never stored — the
+     * Contacts list derives each contact's country from its number this way.
+     */
+    public static function region(?string $e164): ?string
+    {
+        $digits = ltrim(trim((string) $e164), '+');
+        if ($digits === '') {
+            return null;
+        }
+
+        $util = PhoneNumberUtil::getInstance();
+        try {
+            $parsed = $util->parse('+'.$digits, null);
+        } catch (NumberParseException) {
+            return null;
+        }
+
+        $region = $util->getRegionCodeForNumber($parsed);
+
+        return ($region === null || $region === 'ZZ') ? null : $region;
+    }
 }
