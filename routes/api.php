@@ -119,5 +119,6 @@ Route::prefix('herald')
         Route::post('whatsapp/connect/embedded', [WhatsAppConnectionController::class, 'connectEmbedded']);
         Route::post('whatsapp/connect/manual', [WhatsAppConnectionController::class, 'connectManual']);
         Route::post('whatsapp/connect/retry', [WhatsAppConnectionController::class, 'retry']);
+        Route::post('whatsapp/test-message', [WhatsAppConnectionController::class, 'testMessage']);
         Route::delete('whatsapp/connection', [WhatsAppConnectionController::class, 'disconnect']);
     });

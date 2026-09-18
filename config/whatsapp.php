@@ -22,6 +22,12 @@ return [
     'app_id' => env('WHATSAPP_APP_ID'),
     'app_secret' => env('WHATSAPP_APP_SECRET'),
 
+    // Facebook Login for Business config id for WhatsApp Embedded Signup (the
+    // one-click connect popup). Public-safe — the app id and this config id run
+    // client-side in the FB SDK; only app_secret stays server-side. Surfaced to
+    // the Connection page via GET /whatsapp/connection (signup.config_id).
+    'embedded_signup_config_id' => env('META_CONFIG_ID'),
+
     // Verify token for Meta's webhook subscription (GET challenge).
     'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
 
