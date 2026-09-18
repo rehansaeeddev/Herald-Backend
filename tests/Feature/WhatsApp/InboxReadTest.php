@@ -151,4 +151,25 @@ class InboxReadTest extends TestCase
         $this->withToken($this->sessionToken())->getJson('/api/herald/conversations?search=Zzq')
             ->assertOk()->assertJsonCount(1, 'data');
     }
+
+    public function test_the_list_returns_a_total_unread_count(): void
+    {
+        $shop = $this->installedShop();
+        $this->conversationFor($shop, ['unread' => true]);
+        $this->conversationFor($shop, ['unread' => true]);
+        $this->conversationFor($shop, ['unread' => false]);
+
+        $this->withToken($this->sessionToken())->getJson('/api/herald/conversations')
+            ->assertOk()->assertJsonPath('unread_count', 2);
+    }
+
+    public function test_a_thread_contact_exposes_created_at_for_customer_since(): void
+    {
+        $shop = $this->installedShop();
+        $conversation = $this->conversationFor($shop);
+
+        $this->withToken($this->sessionToken())->getJson("/api/herald/conversations/{$conversation->id}")
+            ->assertOk()
+            ->assertJsonPath('conversation.contact.created_at', fn ($value) => $value !== null);
+    }
 }

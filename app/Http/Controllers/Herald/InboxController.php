@@ -57,9 +57,12 @@ class InboxController extends Controller
         // A too-short search returns the normal list, never a full-table scan.
         $filters['search'] = SearchTerm::usable($filters['search'] ?? null);
 
-        return ConversationResource::collection(
-            $this->inbox->list($this->shop($request), $filters, (int) ($filters['per_page'] ?? 30)),
-        );
+        $shop = $this->shop($request);
+
+        return ConversationResource::collection($this->inbox->list($shop, $filters, (int) ($filters['per_page'] ?? 30)))
+            // The unread chip needs a total the cursor page can't give — a cheap
+            // indexed COUNT. ("All" has no knowable total with cursor pagination.)
+            ->additional(['unread_count' => $shop->conversations()->where('unread', true)->count()]);
     }
 
     /** One thread: the conversation + its messages (paginated). 404 for another shop's id. */
