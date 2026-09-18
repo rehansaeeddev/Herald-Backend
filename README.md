@@ -135,3 +135,14 @@ Use a development store and the same Partner app as the Node version:
    (Dashboard, Connection, Inbox, …); each page is a placeholder until item 38.
 
 Switch the toml back when you want to run the Node version again.
+
+## Performance notes
+
+**List search is a `%term%` LIKE scan.** Inbox / Contacts / Templates search
+matches with a leading-wildcard `LIKE`, which **cannot use an index**, so it gets
+slower as a shop's rows grow. It's bounded for now by two rules (`App\Support\SearchTerm`):
+a minimum of 3 characters (a shorter query returns the normal unfiltered first
+page, never a full scan) and cursor pagination with a hard per-page cap (a search
+can never return "everything"). That's fine at current scale. If a merchant with
+~100k contacts reports slow search, that's the signal to add a proper full-text
+index (e.g. MySQL `FULLTEXT`) rather than widening the `LIKE`.

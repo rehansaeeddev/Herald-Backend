@@ -135,4 +135,20 @@ class InboxReadTest extends TestCase
             ->getJson("/api/herald/conversations/{$foreign->id}")
             ->assertStatus(404);
     }
+
+    public function test_a_search_under_three_characters_returns_the_unfiltered_list(): void
+    {
+        $shop = $this->installedShop();
+        $this->conversationFor($shop, [], ['name' => 'Alice']);
+        $this->conversationFor($shop, [], ['name' => 'Bob']);
+        $this->conversationFor($shop, [], ['name' => 'Zzqxwv Uniquecontact']);
+
+        // 2 characters → no LIKE scan; the whole list comes back.
+        $this->withToken($this->sessionToken())->getJson('/api/herald/conversations?search=Zz')
+            ->assertOk()->assertJsonCount(3, 'data');
+
+        // 3 characters → the search actually runs.
+        $this->withToken($this->sessionToken())->getJson('/api/herald/conversations?search=Zzq')
+            ->assertOk()->assertJsonCount(1, 'data');
+    }
 }

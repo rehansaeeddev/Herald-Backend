@@ -19,6 +19,7 @@ use App\Services\WhatsApp\Exceptions\WhatsAppReauthRequired;
 use App\Services\WhatsApp\Exceptions\WindowClosed;
 use App\Services\WhatsApp\Inbox;
 use App\Services\WhatsApp\MediaType;
+use App\Support\SearchTerm;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -52,6 +53,9 @@ class InboxController extends Controller
             'updated_after' => ['nullable', 'date'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
+
+        // A too-short search returns the normal list, never a full-table scan.
+        $filters['search'] = SearchTerm::usable($filters['search'] ?? null);
 
         return ConversationResource::collection(
             $this->inbox->list($this->shop($request), $filters, (int) ($filters['per_page'] ?? 30)),
