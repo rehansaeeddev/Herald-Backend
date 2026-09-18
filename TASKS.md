@@ -14,8 +14,8 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 3. Carts, orders, automations, campaigns | 10 | 10 | ✅ Done |
 | 4. React frontend on Laravel | 5 | 1 | 🟡 In progress |
 | 5. AI | 3 | 0 | ⬜ |
-| 6. Switch over & launch | 8 | 0 | ⬜ |
-| **Total** | **51** | **36** | **0 in progress · 15 to do** |
+| 6. Switch over & launch | 8 | 1 | 🟡 In progress |
+| **Total** | **51** | **37** | **0 in progress · 14 to do** |
 
 ---
 
@@ -79,7 +79,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 
 - [x] **36.** Move the UI into a React app (Vite) that Laravel serves — React 19 + React Router 7 + TypeScript in `resources/js/`, built by Vite, mounted into the embedded shell; Polaris web components + App Bridge from the CDN (no `@shopify/polaris` — front-runs item 39). `/` → `/app` redirect keeps the whole query string; `/app/*` catch-all serves the shell for deep links. `AppLayout` renders `<ui-nav-menu>` with click-interception → React Router (href kept for middle/ctrl-click, first item is `rel=home`); 11 page stubs + NotFound catch-all + top-level ErrorBoundary + JSX typings for `<s-*>`/`<ui-*>`. Setup Wizard off the nav (Dashboard links it). Verified: build + typecheck pass, loads/routes locally; in-admin iframe check is the tunnel step (README)
 - [ ] **37.** Shared helper for calling the Laravel API
-- [ ] **38.** Port the 11 active pages: Dashboard, Connection, Inbox, Contacts, Carts & orders, Automations (with the builder), Campaigns, Segments, Templates (with the editor), Settings, Setup wizard
+- [ ] **38.** Port the 11 active pages: Dashboard, Connection, Inbox, Contacts, Carts & orders, Automations (with the builder), Campaigns, Segments, Templates (with the editor), Settings, Setup wizard. **Nav rule:** the menu shows a page's link only once that page is ported and works — each page adds its own nav link as part of its own work; never a live link into an unbuilt/empty page (App Store review flags empty pages). Port order: Connection → Inbox → Dashboard → Templates → Segments → Contacts → Campaigns → Automations (+builder) → Templates editor; Carts & orders + Settings last (need new backend endpoints). Gate per page: written parity checklist vs `git show port-base-f77cff6:<route>` + harness after-shot; before-shots in `docs/before/`
 - [ ] **39.** Swap Polaris React (retired by Shopify) for Polaris web components
 - [ ] **40.** One command that starts Laravel, Vite and the tunnel together
 
@@ -97,5 +97,5 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 - [ ] **47.** Fix the API version in the toml: `2026-10` isn't a stable release until 1 October
 - [ ] **48.** Get Shopify's approval for Protected Customer Data (needed to read customer phone numbers)
 - [ ] **49.** Billing, using Shopify's Billing API
-- [ ] **50.** Decide what to do with the hidden pages: Analytics, Team, Integrations
+- [x] **50.** Hidden-page decisions (2026-09-18) — which of the old app's off-nav pages carry over: **AI Chatbot** → kept, Phase 5 (item 43); **Analytics** → kept, Phase 6 (turn on alongside Billing); **Billing** → kept, Phase 6 (item 49, required for launch); **Team** → **dropped**, not returning; **Integrations** → **dropped**, not returning. Per the item-38 nav rule none appear in the nav until built. Before-shots kept as reference: `docs/before/later/` (Chatbot, Analytics, Billing), `docs/before/dropped/` (Team, Integrations)
 - [ ] **51.** Submit to the App Store
