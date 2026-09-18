@@ -198,13 +198,17 @@ class TemplateManager
      */
     public function saveDraft(Shop $shop, array $input, ?Template $existing = null): Template
     {
+        // Keep any existing header — the editor doesn't carry the field, so without
+        // this an edit would strip a synced template's header.
+        $header = $existing ? TemplateComponents::find((array) $existing->components, 'HEADER') : null;
+
         $attributes = [
             'name' => (string) $input['name'],
             'category' => (string) $input['category'],
             'language' => (string) $input['language'],
             'status' => TemplateStatus::Draft,
             'body' => (string) $input['body'],
-            'components' => TemplateComponents::buildComponents($input, positional: false),
+            'components' => TemplateComponents::buildComponents($input, positional: false, header: $header),
         ];
 
         if ($existing !== null) {
@@ -228,7 +232,10 @@ class TemplateManager
     public function submit(Shop $shop, Template $template, array $input): Template
     {
         $connection = $this->manageableConnection($shop);
-        $components = TemplateComponents::buildComponents($input, positional: true);
+        // Preserve the existing header (image/text) — the editor can't author one,
+        // so resubmitting without this would strip it from the merchant's template.
+        $header = TemplateComponents::find((array) $template->components, 'HEADER');
+        $components = TemplateComponents::buildComponents($input, positional: true, header: $header);
 
         if (filled($template->meta_template_id)) {
             // Name and language are immutable on Meta; only category + components.

@@ -96,6 +96,31 @@ class TemplateWriteTest extends TestCase
             && $r['category'] === 'UTILITY');
     }
 
+    public function test_editing_a_synced_template_keeps_its_existing_header(): void
+    {
+        // A synced template with an image header. The editor doesn't carry the
+        // header field, so an edit must NOT strip it (silent data loss otherwise).
+        $shop = $this->connectedShop();
+        $tpl = Template::factory()->create([
+            'shop_id' => $shop->id, 'name' => 'promo', 'language' => 'en_US',
+            'meta_template_id' => 'EXIST', 'status' => TemplateStatus::Approved,
+            'components' => [
+                ['type' => 'HEADER', 'format' => 'IMAGE', 'example' => ['header_handle' => ['h1']]],
+                ['type' => 'BODY', 'text' => 'Old body {{1}}', 'example' => ['body_text' => [['Ada']]]],
+            ],
+        ]);
+        Http::fake(['https://graph.facebook.com/v26.0/*' => Http::response(['success' => true])]);
+
+        $this->manager()->submit($shop, $tpl, $this->input(['body' => 'Fresh body text with no header field']));
+
+        $header = collect($tpl->fresh()->components)->firstWhere('type', 'HEADER');
+        $this->assertNotNull($header, 'The image header must survive an edit.');
+        $this->assertSame('IMAGE', $header['format']);
+
+        // …and it's actually sent to Meta on the edit, not just kept locally.
+        Http::assertSent(fn (Request $r) => collect($r['components'] ?? [])->contains(fn ($c) => ($c['type'] ?? '') === 'HEADER'));
+    }
+
     public function test_delete_removes_a_draft_without_calling_meta(): void
     {
         Http::fake();
