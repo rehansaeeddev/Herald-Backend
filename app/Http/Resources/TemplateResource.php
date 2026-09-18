@@ -36,6 +36,9 @@ class TemplateResource extends JsonResource
 
             'sends_count' => $this->sends_count,
             'last_used_at' => $this->last_used_at?->toIso8601String(),
+            // Who sends this template — {automations:[names], campaigns:[names]}.
+            // Stamped by the controller (index/show); empty on other callers.
+            'used_by' => $this->used_by ?? ['automations' => [], 'campaigns' => []],
             'is_draft' => $this->is_draft,
             'can_send' => $this->can_send,
             'updated_at' => $this->updated_at?->toIso8601String(),

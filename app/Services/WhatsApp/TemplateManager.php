@@ -3,11 +3,13 @@
 namespace App\Services\WhatsApp;
 
 use App\Enums\TemplateStatus;
+use App\Models\Automation;
 use App\Models\Shop;
 use App\Models\Template;
 use App\Models\WhatsappConnection;
 use App\Services\WhatsApp\Concerns\InteractsWithGraphApi;
 use App\Services\WhatsApp\Exceptions\NotATestNumber;
+use App\Services\WhatsApp\Exceptions\TemplateInUse;
 use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
 use App\Services\WhatsApp\Exceptions\TemplateParamsIncomplete;
 use App\Services\WhatsApp\Exceptions\TemplateShared;
@@ -41,6 +43,7 @@ class TemplateManager
     public function __construct(
         private readonly CloudApi $cloudApi,
         private readonly PhoneNumber $phoneNumber,
+        private readonly TemplateUsage $usage,
     ) {}
 
     /**
@@ -270,6 +273,16 @@ class TemplateManager
         $waba = (string) $connection->waba_id;
         $name = (string) $template->name;
 
+        // Deleting a live template breaks any automation/campaign that sends it —
+        // they reference it by name and nothing cascades. Warn (with names) unless
+        // confirmed; on confirm we detach below so nothing is left pointing at a
+        // template that no longer exists.
+        $usage = $this->usage->forName($shop, $name);
+        $inUse = $usage['automations'] !== [] || $usage['campaigns'] !== [];
+        if ($inUse && ! $confirm) {
+            throw new TemplateInUse($usage);
+        }
+
         $otherShops = $this->otherShopsUsing($waba, (int) $shop->id, $name);
         if ($otherShops !== [] && ! $confirm) {
             throw new TemplateShared($otherShops);
@@ -282,6 +295,36 @@ class TemplateManager
             ->whereHas('shop.whatsappConnection', fn ($q) => $q->where('waba_id', $waba))
             ->where('name', $name)
             ->delete();
+
+        if ($inUse) {
+            $this->detachReferences($shop, $name);
+        }
+    }
+
+    /**
+     * After a confirmed delete, stop anything from trying to send the now-gone
+     * template: pause the automations that used it, cancel its queued sends, and
+     * log what happened. A merchant who confirms gets a working store, not a
+     * silent time bomb of sends that fail days later.
+     */
+    private function detachReferences(Shop $shop, string $name): void
+    {
+        $paused = Automation::query()
+            ->whereIn('id', $this->usage->automationIdsFor($shop, $name))
+            ->where('status', 'active')
+            ->update(['status' => 'paused']);
+
+        $cancelled = $shop->scheduledSends()
+            ->where('template_name', $name)
+            ->where('status', 'pending')
+            ->update(['status' => 'cancelled', 'last_error' => 'Template deleted']);
+
+        $shop->activityEvents()->create([
+            'category' => 'template',
+            'tone' => 'attention',
+            'text' => "Template ‘{$name}’ was deleted — paused {$paused} automation(s) and cancelled {$cancelled} queued send(s) that used it.",
+            'meta' => ['type' => 'template_deleted', 'template' => $name, 'paused' => $paused, 'cancelled' => $cancelled],
+        ]);
     }
 
     /**

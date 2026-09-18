@@ -9,6 +9,7 @@ use App\Models\Template;
 use App\Services\WhatsApp\Exceptions\CountryCodeRequired;
 use App\Services\WhatsApp\Exceptions\InvalidPhoneNumber;
 use App\Services\WhatsApp\Exceptions\NotATestNumber;
+use App\Services\WhatsApp\Exceptions\TemplateInUse;
 use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
 use App\Services\WhatsApp\Exceptions\TemplateParamsIncomplete;
 use App\Services\WhatsApp\Exceptions\TemplateShared;
@@ -17,6 +18,7 @@ use App\Services\WhatsApp\Exceptions\WhatsAppApiException;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConnected;
 use App\Services\WhatsApp\Exceptions\WhatsAppReauthRequired;
 use App\Services\WhatsApp\TemplateManager;
+use App\Services\WhatsApp\TemplateUsage;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -31,7 +33,10 @@ use Illuminate\Validation\Rule;
  */
 class TemplateController extends Controller
 {
-    public function __construct(private readonly TemplateManager $templates) {}
+    public function __construct(
+        private readonly TemplateManager $templates,
+        private readonly TemplateUsage $usage,
+    ) {}
 
     /** GET /api/herald/templates — the shop's templates (drafts + synced). */
     public function index(Request $request): JsonResponse
@@ -57,13 +62,25 @@ class TemplateController extends Controller
                 ->orWhereRaw("body LIKE ? ESCAPE '\\'", [$pattern]));
         }
 
-        return response()->json(['templates' => TemplateResource::collection($query->get())]);
+        // Stamp each template with who references it (a few queries total, not one
+        // per row) so the list can show "Used in N" and warn before a breaking delete.
+        $templates = $query->get();
+        $usage = $this->usage->map($this->shop($request));
+        $templates->each(fn (Template $t) => $t->setAttribute(
+            'used_by',
+            $usage[$t->name] ?? ['automations' => [], 'campaigns' => []],
+        ));
+
+        return response()->json(['templates' => TemplateResource::collection($templates)]);
     }
 
     /** GET /api/herald/templates/{template} — one template, 404 if another shop's. */
     public function show(Request $request, string $template): JsonResponse
     {
-        return response()->json(['template' => new TemplateResource($this->find($request, $template))]);
+        $model = $this->find($request, $template);
+        $model->setAttribute('used_by', $this->usage->forName($this->shop($request), (string) $model->name));
+
+        return response()->json(['template' => new TemplateResource($model)]);
     }
 
     /** POST /api/herald/templates/sync — pull the WABA's templates from Meta. */
@@ -176,6 +193,12 @@ class TemplateController extends Controller
 
         try {
             $this->templates->delete($this->shop($request), $model, $request->boolean('confirm'));
+        } catch (TemplateInUse $e) {
+            return response()->json([
+                'code' => 'template_in_use',
+                'message' => __('errors.template_in_use'),
+                'used_by' => $e->usage,
+            ], 409);
         } catch (TemplateShared $e) {
             return response()->json([
                 'code' => 'template_shared',
