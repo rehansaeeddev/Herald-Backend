@@ -12,10 +12,10 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 1. Shopify auth | 10 | 10 | ✅ Done |
 | 2. WhatsApp core & inbox | 11 | 11 | ✅ Done |
 | 3. Carts, orders, automations, campaigns | 10 | 10 | ✅ Done |
-| 4. React frontend on Laravel | 6 | 2 | 🟡 In progress |
+| 4. React frontend on Laravel | 6 | 3 | 🟡 In progress |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 1 | 🟡 In progress |
-| **Total** | **52** | **38** | **0 in progress · 14 to do** |
+| **Total** | **52** | **39** | **0 in progress · 13 to do** |
 
 ---
 
@@ -84,7 +84,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
   - **Why `/frontend`, not `/app`:** a `public/app` directory shadows the `/app` route (`php artisan serve` and nginx `try_files $uri` both match an existing path first), so bare `/app` would 404/403 instead of serving the shell. Assets live at `/frontend/*`; `/app` + `/app/*` stay pure Laravel routes.
   - **Same-origin is non-negotiable:** App Bridge injects the Shopify session token only on same-origin fetches, so Laravel serves the built files itself — never a separate domain/CDN.
   - **Port reference:** the last Node/Remix commit is tagged `port-base-f77cff6` (both repos); before-shots of the old pages live in `Herald/docs/before/`
-- [ ] **37.** Shared helper for calling the Laravel API
+- [x] **37.** Shared helper for calling the Laravel API — `app/lib/api.ts` fetch wrapper over `/api/herald/*` (relative URL so App Bridge injects the session token) + TanStack Query as the caching layer. Typed `ApiError` with reauth/session-loss keyed on **code, not status** (409 is `reauth_required` OR `number_taken`); 401 retried once then `session_lost`, 429 retried once within a 30s cap (Retry-After as seconds/HTTP-date or JSON `retry_after`), 204/empty → void, non-JSON error bodies → generic error with the status, ~30s timeout (distinct `timeout` code, never a retry trigger), caller aborts propagate untouched. `newIdempotencyKey()` (`client_message_id`, created once per action, reused on retry) + `api.paginate` (stops on a repeated cursor, caps pages). Reconnect banner + one-time reload (guard cleared on the first success); query defaults no-retry-on-4xx / mutations no-retry / focus-refetch with a 30s stale window. 20 Vitest tests. (Lives in the Herald repo.)
 - [ ] **38.** Port the 11 active pages: Dashboard, Connection, Inbox, Contacts, Carts & orders, Automations (with the builder), Campaigns, Segments, Templates (with the editor), Settings, Setup wizard. **Nav rule:** the menu shows a page's link only once that page is ported and works — each page adds its own nav link as part of its own work; never a live link into an unbuilt/empty page (App Store review flags empty pages). Port order: Connection → Inbox → Dashboard → Templates → Segments → Contacts → Campaigns → Automations (+builder) → Templates editor; Carts & orders + Settings last (need new backend endpoints). Gate per page: written parity checklist vs `git show port-base-f77cff6:<route>` + harness after-shot; before-shots in `docs/before/`
 - [ ] **39.** Swap Polaris React (retired by Shopify) for Polaris web components
 - [ ] **40.** One command that starts Laravel, Vite and the tunnel together
