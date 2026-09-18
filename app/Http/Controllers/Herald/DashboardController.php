@@ -81,11 +81,17 @@ class DashboardController extends Controller
             return $this->fieldError('invalid_category', 'category');
         }
 
+        // Optional contact filter so a conversation can later link into "what
+        // happened to this customer" — contact_id is stored in the event `meta`.
+        // No UI uses this yet; it keeps the capability open for the Inbox.
+        $contactId = $request->query('contact_id');
+
         $perPage = (int) $request->integer('per_page', 25);
         $perPage = max(1, min($perPage, 100));
 
         $events = $shop->activityEvents()
             ->when($category !== null, fn ($query) => $query->where('category', $category))
+            ->when(is_numeric($contactId), fn ($query) => $query->where('meta->contact_id', (int) $contactId))
             // created_at + id keeps the cursor deterministic (rows are never updated).
             ->orderByDesc('created_at')
             ->orderByDesc('id')
