@@ -12,10 +12,10 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 1. Shopify auth | 10 | 10 | ✅ Done |
 | 2. WhatsApp core & inbox | 11 | 11 | ✅ Done |
 | 3. Carts, orders, automations, campaigns | 10 | 10 | ✅ Done |
-| 4. React frontend on Laravel | 5 | 1 | 🟡 In progress |
+| 4. React frontend on Laravel | 6 | 2 | 🟡 In progress |
 | 5. AI | 3 | 0 | ⬜ |
 | 6. Switch over & launch | 8 | 1 | 🟡 In progress |
-| **Total** | **51** | **37** | **0 in progress · 14 to do** |
+| **Total** | **52** | **38** | **0 in progress · 14 to do** |
 
 ---
 
@@ -77,7 +77,13 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 
 ## Phase 4 — React frontend on Laravel 🟡
 
-- [x] **36.** Move the UI into a React app (Vite) that Laravel serves — React 19 + React Router 7 + TypeScript in `resources/js/`, built by Vite, mounted into the embedded shell; Polaris web components + App Bridge from the CDN (no `@shopify/polaris` — front-runs item 39). `/` → `/app` redirect keeps the whole query string; `/app/*` catch-all serves the shell for deep links. `AppLayout` renders `<ui-nav-menu>` with click-interception → React Router (href kept for middle/ctrl-click, first item is `rel=home`); 11 page stubs + NotFound catch-all + top-level ErrorBoundary + JSX typings for `<s-*>`/`<ui-*>`. Setup Wizard off the nav (Dashboard links it). Verified: build + typecheck pass, loads/routes locally; in-admin iframe check is the tunnel step (README)
+- [x] **36.** Move the UI into a React app (Vite) that Laravel serves — React 19 + React Router 7 + TypeScript, living in the separate **Herald** repo (not `resources/js`). Laravel serves the Vite build from `public/frontend` via its manifest and mounts it in the embedded shell; Polaris web components + App Bridge from the CDN (no `@shopify/polaris` — front-runs item 39). `/` → `/app` redirect keeps the whole query string; `/app/{path?}` catch-all serves the shell for deep links. `AppLayout` renders `<ui-nav-menu>` with click-interception → React Router (href kept for middle/ctrl-click, first item is `rel=home`); the nav **grows one link per page** as pages are ported — never a live link to an unbuilt page. NotFound catch-all + top-level ErrorBoundary + JSX typings for `<s-*>`/`<ui-*>`. Setup Wizard off the nav (Dashboard links it). Repo split + serving contract in 36b
+- [x] **36b.** Repo split + serving contract (the move) — foundational; recorded here because it otherwise lives only in chat:
+  - **Locked rule:** `Herald` = frontend source only; `herald backend laravel` = backend only. No frontend source in the backend repo, no backend code in the frontend repo.
+  - **Build contract:** the frontend Vite-builds to `dist/` (manifest + hashed assets); a copy script (`scripts/copy-build.mjs`, run from a Vite `closeBundle` plugin) copies `dist` into the backend's `public/frontend` and writes `build-info.json` (the frontend short SHA). Copy destination overridable via `HERALD_BACKEND_PUBLIC`; the backend read path is `config('herald.frontend_path')` (default `public/frontend`). `public/frontend` is gitignored in the backend. The shell reads `public/frontend/manifest.json`, returns **503** if the build is missing, sends the shell HTML `no-store`, and stamps **both** SHAs (frontend from build-info.json, backend from its own commit) as meta tags.
+  - **Why `/frontend`, not `/app`:** a `public/app` directory shadows the `/app` route (`php artisan serve` and nginx `try_files $uri` both match an existing path first), so bare `/app` would 404/403 instead of serving the shell. Assets live at `/frontend/*`; `/app` + `/app/*` stay pure Laravel routes.
+  - **Same-origin is non-negotiable:** App Bridge injects the Shopify session token only on same-origin fetches, so Laravel serves the built files itself — never a separate domain/CDN.
+  - **Port reference:** the last Node/Remix commit is tagged `port-base-f77cff6` (both repos); before-shots of the old pages live in `Herald/docs/before/`
 - [ ] **37.** Shared helper for calling the Laravel API
 - [ ] **38.** Port the 11 active pages: Dashboard, Connection, Inbox, Contacts, Carts & orders, Automations (with the builder), Campaigns, Segments, Templates (with the editor), Settings, Setup wizard. **Nav rule:** the menu shows a page's link only once that page is ported and works — each page adds its own nav link as part of its own work; never a live link into an unbuilt/empty page (App Store review flags empty pages). Port order: Connection → Inbox → Dashboard → Templates → Segments → Contacts → Campaigns → Automations (+builder) → Templates editor; Carts & orders + Settings last (need new backend endpoints). Gate per page: written parity checklist vs `git show port-base-f77cff6:<route>` + harness after-shot; before-shots in `docs/before/`
 - [ ] **39.** Swap Polaris React (retired by Shopify) for Polaris web components
