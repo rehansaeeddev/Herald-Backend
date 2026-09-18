@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Commerce;
 
+use App\Models\Campaign;
 use App\Models\Contact;
 use App\Models\Segment;
 use App\Models\Shop;
@@ -35,15 +36,49 @@ class SegmentControllerTest extends TestCase
 
         $this->req('post', 'segments', [
             'name' => 'Big spenders',
-            'criteria' => ['min_orders' => 2, 'min_spend_cents' => 50_000, 'tag' => 'vip'],
+            // min_spend is a major-unit amount; default currency (2 decimals) → cents.
+            'criteria' => ['min_orders' => 2, 'min_spend' => '500', 'tag' => 'vip'],
         ])
             ->assertCreated()
             ->assertJsonPath('name', 'Big spenders')
             ->assertJsonPath('criteria.min_orders', 2)
+            ->assertJsonPath('criteria.min_spend_cents', 50_000)
+            ->assertJsonPath('criteria.tag', 'vip')
             ->assertJsonPath('is_system', false)
             ->assertJsonPath('member_count', 0);
 
         $this->assertDatabaseHas('segments', ['shop_id' => $shop->id, 'name' => 'Big spenders', 'is_system' => false]);
+    }
+
+    public function test_min_spend_uses_zero_decimal_currency_precision(): void
+    {
+        // JPY has no minor unit — "200" must become 200, not 20000 (a flat ×100).
+        $this->installedShop(['currency' => 'JPY']);
+
+        $this->req('post', 'segments', ['name' => 'Big JP', 'criteria' => ['min_spend' => '200']])
+            ->assertCreated()
+            ->assertJsonPath('criteria.min_spend_cents', 200);
+    }
+
+    public function test_rejects_a_non_numeric_min_spend(): void
+    {
+        $this->installedShop();
+
+        $this->req('post', 'segments', ['name' => 'Junk', 'criteria' => ['min_spend' => 'lots']])
+            ->assertStatus(422);
+    }
+
+    public function test_used_by_campaigns_lists_scheduled_campaigns_targeting_the_segment(): void
+    {
+        $shop = $this->installedShop();
+        $segment = Segment::factory()->create(['shop_id' => $shop->id, 'name' => 'VIP', 'cached_count' => 0]);
+        Campaign::factory()->create(['shop_id' => $shop->id, 'segment_id' => $segment->id, 'name' => 'Spring VIP', 'status' => 'scheduled']);
+        // A finished campaign isn't a pending send, so it must not appear.
+        Campaign::factory()->create(['shop_id' => $shop->id, 'segment_id' => $segment->id, 'name' => 'Old promo', 'status' => 'sent']);
+
+        $this->req('get', 'segments')
+            ->assertOk()
+            ->assertJsonPath('data.0.used_by_campaigns', ['Spring VIP']);
     }
 
     public function test_create_requires_a_name(): void

@@ -18,6 +18,8 @@ class ShopController extends Controller
         return response()->json([
             'shop' => [
                 'domain' => $shop->domain,
+                'name' => $shop->name,
+                'currency' => $shop->currency,
                 'scopes' => $shop->scopes,
                 'installed_at' => $shop->installed_at?->toIso8601String(),
             ],
