@@ -121,7 +121,7 @@ class AutomationController extends Controller
                 ->exists();
 
             if (! $approved) {
-                return $this->error('template_not_approved', 422);
+                return $this->error('template_not_approved', 422, ['template' => $step['template_name']]);
             }
         }
 

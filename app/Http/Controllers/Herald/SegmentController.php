@@ -8,6 +8,7 @@ use App\Http\Resources\SegmentResource;
 use App\Models\Segment;
 use App\Models\Shop;
 use App\Services\Commerce\SegmentMembers;
+use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -44,7 +45,7 @@ class SegmentController extends Controller
 
         $segment = $shop->segments()->create([
             'name' => $data['name'],
-            'criteria' => $this->normalizeCriteria($data['criteria'] ?? []),
+            'criteria' => $this->normalizeCriteria($data['criteria'] ?? [], $shop->currency),
             'is_system' => false,
         ]);
 
@@ -113,7 +114,7 @@ class SegmentController extends Controller
      * @param  array<string, mixed>  $criteria
      * @return array<string, mixed>
      */
-    private function normalizeCriteria(array $criteria): array
+    private function normalizeCriteria(array $criteria, ?string $currency): array
     {
         $normalized = [];
 
@@ -122,7 +123,9 @@ class SegmentController extends Controller
             $normalized['min_orders'] = $minOrders;
         }
 
-        $minSpend = (int) ($criteria['min_spend_cents'] ?? 0);
+        // The client sends a major-unit amount (e.g. "200"); convert to minor units
+        // with the shop's currency precision — never a flat ×100 (JPY has 0, KWD 3).
+        $minSpend = Money::toMinorUnits((string) ($criteria['min_spend'] ?? ''), $currency);
         if ($minSpend > 0) {
             $normalized['min_spend_cents'] = $minSpend;
         }
@@ -144,7 +147,8 @@ class SegmentController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'criteria' => ['sometimes', 'nullable', 'array'],
             'criteria.min_orders' => ['sometimes', 'nullable', 'integer', 'min:0'],
-            'criteria.min_spend_cents' => ['sometimes', 'nullable', 'integer', 'min:0'],
+            // Major-unit decimal (e.g. "199.99"); `numeric` rejects junk before we convert.
+            'criteria.min_spend' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'criteria.tag' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
     }

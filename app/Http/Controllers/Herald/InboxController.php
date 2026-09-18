@@ -19,6 +19,7 @@ use App\Services\WhatsApp\Exceptions\WhatsAppReauthRequired;
 use App\Services\WhatsApp\Exceptions\WindowClosed;
 use App\Services\WhatsApp\Inbox;
 use App\Services\WhatsApp\MediaType;
+use App\Support\SearchTerm;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -53,9 +54,15 @@ class InboxController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        return ConversationResource::collection(
-            $this->inbox->list($this->shop($request), $filters, (int) ($filters['per_page'] ?? 30)),
-        );
+        // A too-short search returns the normal list, never a full-table scan.
+        $filters['search'] = SearchTerm::usable($filters['search'] ?? null);
+
+        $shop = $this->shop($request);
+
+        return ConversationResource::collection($this->inbox->list($shop, $filters, (int) ($filters['per_page'] ?? 30)))
+            // The unread chip needs a total the cursor page can't give — a cheap
+            // indexed COUNT. ("All" has no knowable total with cursor pagination.)
+            ->additional(['unread_count' => $shop->conversations()->where('unread', true)->count()]);
     }
 
     /** One thread: the conversation + its messages (paginated). 404 for another shop's id. */
@@ -129,7 +136,7 @@ class InboxController extends Controller
         } catch (WindowClosed $e) {
             return $this->error('window_closed', 422);
         } catch (TemplateNotApproved $e) {
-            return $this->error('template_not_approved', 422);
+            return $this->error('template_not_approved', 422, ['template' => $data['template'] ?? '']);
         } catch (NotOptedIn $e) {
             return $this->error('not_opted_in', 403);
         } catch (CategoryDisabled $e) {
@@ -161,7 +168,7 @@ class InboxController extends Controller
         } catch (CountryCodeRequired $e) {
             return $this->error('country_code_required', 422);
         } catch (InvalidPhoneNumber $e) {
-            return $this->error('invalid_phone', 422);
+            return $this->error('invalid_phone', 422, ['value' => $e->value ?? '']);
         }
 
         return response()->json(['conversation' => new ConversationResource($conversation)], 201);

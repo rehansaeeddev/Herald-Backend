@@ -19,6 +19,9 @@ Schedule::command('whatsapp:sync-templates')->daily();
 // (item 24, data minimisation).
 Schedule::command('contacts:prune-imports')->daily();
 
+// Delete Shopify webhook rejection records after 48h (dashboard health signal).
+Schedule::command('webhooks:prune-rejections')->daily();
+
 // Drain the automation/campaign send queue every minute (item 34). withoutOverlapping(10)
 // caps the run lock at 10 min so a crashed run can't block the queue for the default
 // 24h; onOneServer keeps a single scheduler firing it across replicas.

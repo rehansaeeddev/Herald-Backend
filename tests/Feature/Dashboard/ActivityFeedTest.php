@@ -83,6 +83,34 @@ class ActivityFeedTest extends TestCase
         }
     }
 
+    public function test_filters_by_contact_id_via_event_meta(): void
+    {
+        $shop = $this->installedShop();
+        $contact = Contact::factory()->create(['shop_id' => $shop->id]);
+        $other = Contact::factory()->create(['shop_id' => $shop->id]);
+
+        $shop->activityEvents()->create(['category' => 'reply', 'tone' => 'info', 'text' => 'theirs', 'meta' => ['contact_id' => $contact->id]]);
+        $shop->activityEvents()->create(['category' => 'send', 'tone' => 'success', 'text' => 'theirs too', 'meta' => ['contact_id' => $contact->id]]);
+        $shop->activityEvents()->create(['category' => 'send', 'tone' => 'success', 'text' => 'someone else', 'meta' => ['contact_id' => $other->id]]);
+        $shop->activityEvents()->create(['category' => 'system', 'tone' => 'info', 'text' => 'no contact']);
+
+        $res = $this->req("activity?contact_id={$contact->id}")->assertOk();
+
+        $res->assertJsonCount(2, 'data');
+        foreach ($res->json('data') as $event) {
+            $this->assertSame($contact->id, $event['meta']['contact_id']);
+        }
+    }
+
+    public function test_a_non_numeric_contact_id_is_ignored_not_an_error(): void
+    {
+        $shop = $this->installedShop();
+        $shop->activityEvents()->create(['category' => 'system', 'tone' => 'info', 'text' => 'an event']);
+
+        // A junk contact filter returns the normal feed, never an empty/failed one.
+        $this->req('activity?contact_id=abc')->assertOk()->assertJsonCount(1, 'data');
+    }
+
     public function test_rejects_an_unknown_category(): void
     {
         $this->installedShop();

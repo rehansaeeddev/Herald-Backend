@@ -3,14 +3,15 @@
 namespace App\Services\WhatsApp;
 
 use App\Enums\TemplateStatus;
+use App\Models\Automation;
 use App\Models\Shop;
 use App\Models\Template;
 use App\Models\WhatsappConnection;
 use App\Services\WhatsApp\Concerns\InteractsWithGraphApi;
 use App\Services\WhatsApp\Exceptions\NotATestNumber;
+use App\Services\WhatsApp\Exceptions\TemplateDeleteBlocked;
 use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
 use App\Services\WhatsApp\Exceptions\TemplateParamsIncomplete;
-use App\Services\WhatsApp\Exceptions\TemplateShared;
 use App\Services\WhatsApp\Exceptions\TestSendThrottled;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConnected;
 use App\Support\PhoneMask;
@@ -41,6 +42,7 @@ class TemplateManager
     public function __construct(
         private readonly CloudApi $cloudApi,
         private readonly PhoneNumber $phoneNumber,
+        private readonly TemplateUsage $usage,
     ) {}
 
     /**
@@ -196,13 +198,17 @@ class TemplateManager
      */
     public function saveDraft(Shop $shop, array $input, ?Template $existing = null): Template
     {
+        // Keep any existing header — the editor doesn't carry the field, so without
+        // this an edit would strip a synced template's header.
+        $header = $existing ? TemplateComponents::find((array) $existing->components, 'HEADER') : null;
+
         $attributes = [
             'name' => (string) $input['name'],
             'category' => (string) $input['category'],
             'language' => (string) $input['language'],
             'status' => TemplateStatus::Draft,
             'body' => (string) $input['body'],
-            'components' => TemplateComponents::buildComponents($input, positional: false),
+            'components' => TemplateComponents::buildComponents($input, positional: false, header: $header),
         ];
 
         if ($existing !== null) {
@@ -226,7 +232,10 @@ class TemplateManager
     public function submit(Shop $shop, Template $template, array $input): Template
     {
         $connection = $this->manageableConnection($shop);
-        $components = TemplateComponents::buildComponents($input, positional: true);
+        // Preserve the existing header (image/text) — the editor can't author one,
+        // so resubmitting without this would strip it from the merchant's template.
+        $header = TemplateComponents::find((array) $template->components, 'HEADER');
+        $components = TemplateComponents::buildComponents($input, positional: true, header: $header);
 
         if (filled($template->meta_template_id)) {
             // Name and language are immutable on Meta; only category + components.
@@ -252,11 +261,12 @@ class TemplateManager
 
     /**
      * Delete a template. A draft is just dropped locally. A synced one is deleted
-     * on Meta — which removes it for EVERY shop on the WABA (Meta deletes by
-     * name), so we refuse unless confirmed when another shop still uses it, then
-     * drop the row for every sharing shop.
+     * on Meta — which removes it for EVERY shop on the WABA (Meta deletes by name).
+     * Both reasons to pause first — this shop's automations/campaigns still send it,
+     * and another shop on the WABA shares it — are collected and thrown together
+     * (unless confirmed) so the merchant sees everything one confirm agrees to.
      *
-     * @throws TemplateShared|WhatsAppNotConnected
+     * @throws TemplateDeleteBlocked|WhatsAppNotConnected
      */
     public function delete(Shop $shop, Template $template, bool $confirm = false): void
     {
@@ -270,9 +280,25 @@ class TemplateManager
         $waba = (string) $connection->waba_id;
         $name = (string) $template->name;
 
+        // Collect EVERY reason to confirm, not just the first that trips.
+        $warnings = [];
+
+        // Deleting a live template breaks any automation/campaign that sends it —
+        // they reference it by name and nothing cascades. On confirm we detach
+        // below so nothing is left pointing at a template that no longer exists.
+        $usage = $this->usage->forName($shop, $name);
+        $inUse = $usage['automations'] !== [] || $usage['campaigns'] !== [];
+        if ($inUse) {
+            $warnings[] = ['code' => 'template_in_use', 'used_by' => $usage];
+        }
+
         $otherShops = $this->otherShopsUsing($waba, (int) $shop->id, $name);
-        if ($otherShops !== [] && ! $confirm) {
-            throw new TemplateShared($otherShops);
+        if ($otherShops !== []) {
+            $warnings[] = ['code' => 'template_shared', 'shops' => $otherShops];
+        }
+
+        if ($warnings !== [] && ! $confirm) {
+            throw new TemplateDeleteBlocked($warnings);
         }
 
         $this->deleteMeta($connection, $name);
@@ -282,6 +308,36 @@ class TemplateManager
             ->whereHas('shop.whatsappConnection', fn ($q) => $q->where('waba_id', $waba))
             ->where('name', $name)
             ->delete();
+
+        if ($inUse) {
+            $this->detachReferences($shop, $name);
+        }
+    }
+
+    /**
+     * After a confirmed delete, stop anything from trying to send the now-gone
+     * template: pause the automations that used it, cancel its queued sends, and
+     * log what happened. A merchant who confirms gets a working store, not a
+     * silent time bomb of sends that fail days later.
+     */
+    private function detachReferences(Shop $shop, string $name): void
+    {
+        $paused = Automation::query()
+            ->whereIn('id', $this->usage->automationIdsFor($shop, $name))
+            ->where('status', 'active')
+            ->update(['status' => 'paused']);
+
+        $cancelled = $shop->scheduledSends()
+            ->where('template_name', $name)
+            ->where('status', 'pending')
+            ->update(['status' => 'cancelled', 'last_error' => 'Template deleted']);
+
+        $shop->activityEvents()->create([
+            'category' => 'template',
+            'tone' => 'attention',
+            'text' => "Template ‘{$name}’ was deleted — paused {$paused} automation(s) and cancelled {$cancelled} queued send(s) that used it.",
+            'meta' => ['type' => 'template_deleted', 'template' => $name, 'paused' => $paused, 'cancelled' => $cancelled],
+        ]);
     }
 
     /**

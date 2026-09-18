@@ -254,7 +254,7 @@ class TemplateComponents
      * @param  bool  $positional  true for a Meta submit ({{1}}); false to keep named {{vars}} for a local draft
      * @return array<int, array<string, mixed>>
      */
-    public static function buildComponents(array $input, bool $positional): array
+    public static function buildComponents(array $input, bool $positional, ?array $header = null): array
     {
         $body = (string) ($input['body'] ?? '');
         $values = (array) ($input['values'] ?? []);
@@ -294,6 +294,13 @@ class TemplateComponents
         }
         if ($buttons !== []) {
             $components[] = ['type' => 'BUTTONS', 'buttons' => $buttons];
+        }
+
+        // The editor doesn't author headers, so its input never carries one.
+        // Preserve an existing template's HEADER (Meta wants it first) — without
+        // this, editing a synced template silently strips its image/text header.
+        if ($header !== null) {
+            array_unshift($components, $header);
         }
 
         return $components;

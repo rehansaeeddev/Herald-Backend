@@ -35,6 +35,8 @@ Route::prefix('herald')
         // shop-scoped, date-ranged aggregates; the activity feed is cursor
         // paginated, category-filterable and exposes ids only (no PII).
         Route::get('dashboard/metrics', [DashboardController::class, 'metrics']);
+        Route::get('dashboard/overview', [DashboardController::class, 'overview']);
+        Route::get('dashboard/health', [DashboardController::class, 'health']);
         Route::get('activity', [DashboardController::class, 'activity']);
 
         // Inbox — read side (item 19a).
@@ -119,5 +121,6 @@ Route::prefix('herald')
         Route::post('whatsapp/connect/embedded', [WhatsAppConnectionController::class, 'connectEmbedded']);
         Route::post('whatsapp/connect/manual', [WhatsAppConnectionController::class, 'connectManual']);
         Route::post('whatsapp/connect/retry', [WhatsAppConnectionController::class, 'retry']);
+        Route::post('whatsapp/test-message', [WhatsAppConnectionController::class, 'testMessage']);
         Route::delete('whatsapp/connection', [WhatsAppConnectionController::class, 'disconnect']);
     });

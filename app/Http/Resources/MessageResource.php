@@ -18,6 +18,9 @@ class MessageResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            // The caller's idempotency key — lets the client match an optimistic
+            // bubble to its real row (and dedupe on retry).
+            'client_message_id' => $this->client_message_id,
             'direction' => $this->direction,
             'from_bot' => $this->from_bot,
             'type' => $this->type,

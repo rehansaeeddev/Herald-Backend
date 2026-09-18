@@ -63,7 +63,7 @@ class CheckoutController extends Controller
                 'components' => $data['components'] ?? [],
             ]);
         } catch (TemplateNotApproved $e) {
-            return $this->error('template_not_approved', 422);
+            return $this->error('template_not_approved', 422, ['template' => $data['template']]);
         } catch (NotOptedIn $e) {
             return $this->error('not_opted_in', 403);
         } catch (CategoryDisabled $e) {
@@ -71,7 +71,7 @@ class CheckoutController extends Controller
         } catch (CountryCodeRequired $e) {
             return $this->error('country_code_required', 422);
         } catch (InvalidPhoneNumber $e) {
-            return $this->error('invalid_phone', 422);
+            return $this->error('invalid_phone', 422, ['value' => $e->value ?? '']);
         } catch (WhatsAppReauthRequired $e) {
             return $this->error('reauth_required', 409);
         } catch (WhatsAppNotConnected $e) {

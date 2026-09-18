@@ -9,31 +9,77 @@ class EmbeddedShellTest extends TestCase
 {
     use InteractsWithShopify;
 
+    /**
+     * A throwaway build directory. The controller reads the build via
+     * config('herald.frontend_path'); pointing it here means the suite can
+     * never read or delete a developer's real public/frontend build, even if
+     * it crashes mid-run.
+     */
+    private string $buildDir;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->configureShopify();
+
+        $this->buildDir = sys_get_temp_dir().'/herald-build-'.uniqid();
+        config(['herald.frontend_path' => $this->buildDir]);
+
+        $this->writeFakeBuild();
     }
 
-    public function test_the_shop_admin_may_frame_the_app(): void
+    protected function tearDown(): void
     {
-        $this->get("/?shop={$this->shopDomain}&host=YWRtaW4&embedded=1&id_token=abc")
+        $this->clearBuild();
+        @rmdir($this->buildDir);
+
+        parent::tearDown();
+    }
+
+    /** Simulate the frontend build the Herald repo copies into public/frontend. */
+    private function writeFakeBuild(): void
+    {
+        @mkdir($this->buildDir, 0777, true);
+        file_put_contents("{$this->buildDir}/manifest.json", json_encode([
+            'app/main.tsx' => ['file' => 'assets/app-abc123.js', 'css' => ['assets/app-abc123.css']],
+        ]));
+        file_put_contents("{$this->buildDir}/build-info.json", json_encode(['sha' => 'fe12abc']));
+    }
+
+    /** Simulate a missing build (the 503 path). */
+    private function clearBuild(): void
+    {
+        @unlink("{$this->buildDir}/manifest.json");
+        @unlink("{$this->buildDir}/build-info.json");
+    }
+
+    public function test_root_redirects_to_app_preserving_the_query_string(): void
+    {
+        $query = "host=YWRtaW4&shop={$this->shopDomain}&embedded=1&id_token=abc&hmac=def";
+
+        $this->get("/?{$query}")->assertRedirect("/app?{$query}");
+    }
+
+    public function test_the_shell_renders_the_frontend_build(): void
+    {
+        $response = $this->get("/app?shop={$this->shopDomain}&host=YWRtaW4&embedded=1&id_token=abc")
             ->assertOk()
             ->assertHeader(
                 'Content-Security-Policy',
                 "frame-ancestors https://{$this->shopDomain} https://admin.shopify.com;",
             );
-    }
 
-    public function test_shell_loads_app_bridge_with_the_api_key(): void
-    {
-        $response = $this->get("/?shop={$this->shopDomain}")->assertOk();
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
 
         $response->assertSee('<meta name="shopify-api-key" content="test-api-key">', false);
-        $response->assertSee('<script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>', false);
+        $response->assertSee('<meta name="herald-frontend" content="fe12abc">', false);
+        $response->assertSee('<meta name="herald-backend"', false);
+        $response->assertSee('<script type="module" src="/frontend/assets/app-abc123.js"></script>', false);
+        $response->assertSee('<link rel="stylesheet" href="/frontend/assets/app-abc123.css">', false);
+        $response->assertSee('<div id="root"></div>', false);
 
-        // App Bridge has to be the first script on the page.
+        // App Bridge has to be the first script on the page (before the SPA bundle).
         $html = $response->getContent();
         $this->assertSame(
             strpos($html, '<script'),
@@ -41,11 +87,23 @@ class EmbeddedShellTest extends TestCase
         );
     }
 
+    public function test_a_missing_build_returns_503_not_a_blank_page(): void
+    {
+        $this->clearBuild();
+
+        $response = $this->get("/app?shop={$this->shopDomain}")
+            ->assertStatus(503)
+            ->assertSee('Frontend build not found — run npm run build in the Herald repo');
+
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
     public function test_nested_app_paths_serve_the_shell(): void
     {
         $this->get("/app/inbox/123?shop={$this->shopDomain}")
             ->assertOk()
             ->assertSee('app-bridge.js', false)
+            ->assertSee('<div id="root"></div>', false)
             ->assertHeader(
                 'Content-Security-Policy',
                 "frame-ancestors https://{$this->shopDomain} https://admin.shopify.com;",
@@ -54,7 +112,7 @@ class EmbeddedShellTest extends TestCase
 
     public function test_unknown_or_missing_shop_cannot_frame_the_app(): void
     {
-        foreach (['/', '/?shop=evil.example.com', '/?shop=https://evil.com/x.myshopify.com', '/?shop[]=a'] as $uri) {
+        foreach (['/app', '/app?shop=evil.example.com', '/app?shop=https://evil.com/x.myshopify.com', '/app?shop[]=a'] as $uri) {
             $this->get($uri)
                 ->assertOk()
                 ->assertHeader('Content-Security-Policy', "frame-ancestors 'none';");
@@ -63,7 +121,7 @@ class EmbeddedShellTest extends TestCase
 
     public function test_shell_is_stateless(): void
     {
-        $response = $this->get("/?shop={$this->shopDomain}")->assertOk();
+        $response = $this->get("/app?shop={$this->shopDomain}")->assertOk();
 
         $this->assertSame([], $response->headers->getCookies());
     }

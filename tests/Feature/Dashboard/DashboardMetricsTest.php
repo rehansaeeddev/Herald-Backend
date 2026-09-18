@@ -93,6 +93,31 @@ class DashboardMetricsTest extends TestCase
             ->assertJsonPath('messages.failed', 1);
     }
 
+    public function test_metrics_include_inbound_count_and_current_open_conversations(): void
+    {
+        $shop = $this->installedShop();
+
+        // Current open conversations are a LIVE count (not range-filtered): one open,
+        // one resolved. Only the open one counts.
+        $open = Conversation::factory()->create(['shop_id' => $shop->id, 'status' => 'open', 'created_at' => $this->before]);
+        Conversation::factory()->create(['shop_id' => $shop->id, 'status' => 'resolved', 'created_at' => $this->inRange]);
+
+        $inbound = fn (Carbon $at) => Message::factory()->create([
+            'shop_id' => $shop->id, 'conversation_id' => $open->id, 'direction' => 'inbound', 'created_at' => $at,
+        ]);
+        $inbound($this->inRange);
+        $inbound($this->inRange);
+        $inbound($this->before); // out of range — excluded
+        Message::factory()->create([
+            'shop_id' => $shop->id, 'conversation_id' => $open->id, 'direction' => 'outbound', 'created_at' => $this->inRange,
+        ]); // outbound — not an inbound reply
+
+        $this->metrics()
+            ->assertOk()
+            ->assertJsonPath('messages.inbound', 2)
+            ->assertJsonPath('conversations.open', 1);
+    }
+
     public function test_defaults_to_the_last_30_days_when_no_range_given(): void
     {
         $shop = $this->installedShop();

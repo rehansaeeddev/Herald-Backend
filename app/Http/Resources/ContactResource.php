@@ -31,6 +31,8 @@ class ContactResource extends JsonResource
             'total_spend_cents' => $this->total_spend_cents,
             'tags' => $this->tags ?? [],
             'last_message_at' => $this->last_message_at?->toIso8601String(),
+            // "Customer since" in the Inbox context panel — when Herald first saw them.
+            'created_at' => $this->created_at?->toIso8601String(),
         ];
     }
 }

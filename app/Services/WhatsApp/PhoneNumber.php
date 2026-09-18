@@ -36,11 +36,11 @@ class PhoneNumber
         try {
             $parsed = $util->parse($candidate, $region);
         } catch (NumberParseException $e) {
-            throw new InvalidPhoneNumber('Could not parse the phone number.', previous: $e);
+            throw new InvalidPhoneNumber('Could not parse the phone number.', value: $trimmed, previous: $e);
         }
 
         if (! $util->isValidNumber($parsed)) {
-            throw new InvalidPhoneNumber('That phone number is not valid.');
+            throw new InvalidPhoneNumber('That phone number is not valid.', value: $trimmed);
         }
 
         return ltrim($util->format($parsed, PhoneNumberFormat::E164), '+');

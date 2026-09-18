@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\WhatsApp;
 
+use App\Enums\TemplateStatus;
 use App\Models\Shop;
+use App\Models\Template;
 use App\Models\WhatsappConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 use Tests\Concerns\InteractsWithShopify;
 use Tests\TestCase;
 
@@ -132,5 +135,105 @@ class WhatsAppConnectionControllerTest extends TestCase
             ->getJson('/api/herald/whatsapp/connection')
             ->assertOk()
             ->assertJsonPath('connection', null);
+    }
+
+    public function test_show_returns_null_signup_when_meta_config_is_unset(): void
+    {
+        config(['whatsapp.app_id' => null, 'whatsapp.embedded_signup_config_id' => null]);
+        $this->installedShop();
+
+        $this->withToken($this->sessionToken())
+            ->getJson('/api/herald/whatsapp/connection')
+            ->assertOk()
+            ->assertJsonPath('signup.app_id', null)
+            ->assertJsonPath('signup.config_id', null);
+    }
+
+    public function test_show_returns_the_signup_config_when_set(): void
+    {
+        config(['whatsapp.app_id' => 'APP_ID', 'whatsapp.embedded_signup_config_id' => 'CONFIG_ID']);
+        $this->installedShop();
+
+        $this->withToken($this->sessionToken())
+            ->getJson('/api/herald/whatsapp/connection')
+            ->assertOk()
+            ->assertJsonPath('signup.app_id', 'APP_ID')
+            ->assertJsonPath('signup.config_id', 'CONFIG_ID');
+    }
+
+    public function test_test_message_rejects_an_invalid_number(): void
+    {
+        $this->installedShop(['country_code' => 'PK']);
+
+        $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/whatsapp/test-message', ['to' => 'not-a-number'])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'invalid_phone');
+    }
+
+    public function test_test_message_is_rate_limited_after_five_per_hour(): void
+    {
+        $shop = $this->installedShop(['country_code' => 'PK']);
+        $key = 'wa-connection-test:'.$shop->id;
+        for ($i = 0; $i < 5; $i++) {
+            RateLimiter::hit($key, 3600);
+        }
+
+        $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/whatsapp/test-message', ['to' => '923001234567'])
+            ->assertStatus(429)
+            ->assertJsonPath('code', 'rate_limited')
+            ->assertJsonStructure(['code', 'message', 'retry_after']);
+    }
+
+    public function test_test_message_requires_a_connection(): void
+    {
+        $this->installedShop(['country_code' => 'PK']);
+
+        $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/whatsapp/test-message', ['to' => '923001234567'])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'not_connected');
+    }
+
+    public function test_test_message_sends_hello_world_and_is_idempotent(): void
+    {
+        $shop = $this->installedShop(['country_code' => 'PK']);
+        WhatsappConnection::factory()->create([
+            'shop_id' => $shop->id,
+            'status' => 'connected',
+            'allow_utility' => true,
+            'require_opt_in' => false,
+        ]);
+        Template::factory()->create([
+            'shop_id' => $shop->id,
+            'name' => 'hello_world',
+            'language' => 'en_US',
+            'category' => 'utility',
+            'status' => TemplateStatus::Approved,
+        ]);
+        Http::fake(['https://graph.facebook.com/v26.0/*/messages' => Http::response(['messages' => [['id' => 'wamid.T']]])]);
+
+        $first = $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/whatsapp/test-message', ['to' => '923001234567', 'client_message_id' => 'test-key-1'])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        $this->assertDatabaseHas('messages', [
+            'shop_id' => $shop->id,
+            'direction' => 'outbound',
+            'template_name' => 'hello_world',
+            'client_message_id' => 'test-key-1',
+        ]);
+
+        // Same key again → the original message, no second send (idempotent).
+        $second = $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/whatsapp/test-message', ['to' => '923001234567', 'client_message_id' => 'test-key-1'])
+            ->assertOk();
+
+        $this->assertSame($first->json('message_id'), $second->json('message_id'));
+        $this->assertSame(1, Template::query()->count()); // sanity: no dupes
+        Http::assertSentCount(1);
+        $this->assertDatabaseCount('messages', 1);
     }
 }
