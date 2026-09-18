@@ -9,7 +9,7 @@ use App\Models\WhatsappConnection;
 use App\Services\WhatsApp\Exceptions\NotATestNumber;
 use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
 use App\Services\WhatsApp\Exceptions\TemplateParamsIncomplete;
-use App\Services\WhatsApp\Exceptions\TemplateShared;
+use App\Services\WhatsApp\Exceptions\TemplateDeleteBlocked;
 use App\Services\WhatsApp\Exceptions\TestSendThrottled;
 use App\Services\WhatsApp\TemplateManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -144,9 +144,11 @@ class TemplateWriteTest extends TestCase
 
         try {
             $this->manager()->delete($shopA, $a);
-            $this->fail('Expected TemplateShared.');
-        } catch (TemplateShared $e) {
-            $this->assertContains($shopB->domain, $e->shops);
+            $this->fail('Expected TemplateDeleteBlocked.');
+        } catch (TemplateDeleteBlocked $e) {
+            $shared = collect($e->warnings)->firstWhere('code', 'template_shared');
+            $this->assertNotNull($shared);
+            $this->assertContains($shopB->domain, $shared['shops']);
         }
 
         $this->assertModelExists($a);       // nothing deleted

@@ -9,10 +9,9 @@ use App\Models\Template;
 use App\Models\WhatsappConnection;
 use App\Services\WhatsApp\Concerns\InteractsWithGraphApi;
 use App\Services\WhatsApp\Exceptions\NotATestNumber;
-use App\Services\WhatsApp\Exceptions\TemplateInUse;
+use App\Services\WhatsApp\Exceptions\TemplateDeleteBlocked;
 use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
 use App\Services\WhatsApp\Exceptions\TemplateParamsIncomplete;
-use App\Services\WhatsApp\Exceptions\TemplateShared;
 use App\Services\WhatsApp\Exceptions\TestSendThrottled;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConnected;
 use App\Support\PhoneMask;
@@ -255,11 +254,12 @@ class TemplateManager
 
     /**
      * Delete a template. A draft is just dropped locally. A synced one is deleted
-     * on Meta — which removes it for EVERY shop on the WABA (Meta deletes by
-     * name), so we refuse unless confirmed when another shop still uses it, then
-     * drop the row for every sharing shop.
+     * on Meta — which removes it for EVERY shop on the WABA (Meta deletes by name).
+     * Both reasons to pause first — this shop's automations/campaigns still send it,
+     * and another shop on the WABA shares it — are collected and thrown together
+     * (unless confirmed) so the merchant sees everything one confirm agrees to.
      *
-     * @throws TemplateShared|WhatsAppNotConnected
+     * @throws TemplateDeleteBlocked|WhatsAppNotConnected
      */
     public function delete(Shop $shop, Template $template, bool $confirm = false): void
     {
@@ -273,19 +273,25 @@ class TemplateManager
         $waba = (string) $connection->waba_id;
         $name = (string) $template->name;
 
+        // Collect EVERY reason to confirm, not just the first that trips.
+        $warnings = [];
+
         // Deleting a live template breaks any automation/campaign that sends it —
-        // they reference it by name and nothing cascades. Warn (with names) unless
-        // confirmed; on confirm we detach below so nothing is left pointing at a
-        // template that no longer exists.
+        // they reference it by name and nothing cascades. On confirm we detach
+        // below so nothing is left pointing at a template that no longer exists.
         $usage = $this->usage->forName($shop, $name);
         $inUse = $usage['automations'] !== [] || $usage['campaigns'] !== [];
-        if ($inUse && ! $confirm) {
-            throw new TemplateInUse($usage);
+        if ($inUse) {
+            $warnings[] = ['code' => 'template_in_use', 'used_by' => $usage];
         }
 
         $otherShops = $this->otherShopsUsing($waba, (int) $shop->id, $name);
-        if ($otherShops !== [] && ! $confirm) {
-            throw new TemplateShared($otherShops);
+        if ($otherShops !== []) {
+            $warnings[] = ['code' => 'template_shared', 'shops' => $otherShops];
+        }
+
+        if ($warnings !== [] && ! $confirm) {
+            throw new TemplateDeleteBlocked($warnings);
         }
 
         $this->deleteMeta($connection, $name);

@@ -45,6 +45,7 @@ return [
     'sync_failed' => "Couldn't sync templates from Meta. Please try again.",
     'delete_failed' => "Couldn't delete the template. Please try again.",
     'template_write_failed' => "Couldn't save the template. Please check the details and try again.",
+    'template_delete_confirm' => 'Deleting this template needs your confirmation — review what it affects below.',
     'template_shared' => 'That template is shared with other stores on this WhatsApp account — deleting it removes it for them too. Confirm to proceed.',
     'template_in_use' => 'This template is used by automations or campaigns. Deleting it pauses them and cancels their queued sends. Confirm to proceed.',
     'rate_limited' => 'Too many test sends. Wait a moment and try again.',

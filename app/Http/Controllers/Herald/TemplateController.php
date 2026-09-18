@@ -9,10 +9,9 @@ use App\Models\Template;
 use App\Services\WhatsApp\Exceptions\CountryCodeRequired;
 use App\Services\WhatsApp\Exceptions\InvalidPhoneNumber;
 use App\Services\WhatsApp\Exceptions\NotATestNumber;
-use App\Services\WhatsApp\Exceptions\TemplateInUse;
+use App\Services\WhatsApp\Exceptions\TemplateDeleteBlocked;
 use App\Services\WhatsApp\Exceptions\TemplateNotApproved;
 use App\Services\WhatsApp\Exceptions\TemplateParamsIncomplete;
-use App\Services\WhatsApp\Exceptions\TemplateShared;
 use App\Services\WhatsApp\Exceptions\TestSendThrottled;
 use App\Services\WhatsApp\Exceptions\WhatsAppApiException;
 use App\Services\WhatsApp\Exceptions\WhatsAppNotConnected;
@@ -193,17 +192,13 @@ class TemplateController extends Controller
 
         try {
             $this->templates->delete($this->shop($request), $model, $request->boolean('confirm'));
-        } catch (TemplateInUse $e) {
+        } catch (TemplateDeleteBlocked $e) {
+            // Every reason to confirm, together — the merchant sees all of it before
+            // a single confirm=1 agrees to it. Each warning carries its own code.
             return response()->json([
-                'code' => 'template_in_use',
-                'message' => __('errors.template_in_use'),
-                'used_by' => $e->usage,
-            ], 409);
-        } catch (TemplateShared $e) {
-            return response()->json([
-                'code' => 'template_shared',
-                'message' => __('errors.template_shared'),
-                'shops' => $e->shops,
+                'code' => 'template_delete_confirm',
+                'message' => __('errors.template_delete_confirm'),
+                'warnings' => $e->warnings,
             ], 409);
         } catch (WhatsAppReauthRequired $e) {
             return $this->error('reauth_required', 409);

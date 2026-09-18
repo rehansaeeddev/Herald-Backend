@@ -165,8 +165,9 @@ class TemplateWriteControllerTest extends TestCase
         $this->withToken($this->sessionToken())
             ->deleteJson("/api/herald/templates/{$mine->id}")
             ->assertStatus(409)
-            ->assertJsonPath('code', 'template_shared')
-            ->assertJsonFragment(['shops' => [$other->domain]]);
+            ->assertJsonPath('code', 'template_delete_confirm')
+            ->assertJsonPath('warnings.0.code', 'template_shared')
+            ->assertJsonPath('warnings.0.shops', [$other->domain]);
 
         $this->assertModelExists($mine);
     }
@@ -214,8 +215,35 @@ class TemplateWriteControllerTest extends TestCase
         $this->withToken($this->sessionToken())
             ->deleteJson("/api/herald/templates/{$template->id}")
             ->assertStatus(409)
-            ->assertJsonPath('code', 'template_in_use')
-            ->assertJsonPath('used_by.automations', ['Cart recovery']);
+            ->assertJsonPath('code', 'template_delete_confirm')
+            ->assertJsonPath('warnings.0.code', 'template_in_use')
+            ->assertJsonPath('warnings.0.used_by.automations', ['Cart recovery']);
+
+        $this->assertModelExists($template);
+        Http::assertNothingSent();
+    }
+
+    public function test_destroy_returns_both_warnings_when_in_use_and_shared(): void
+    {
+        // A template that is BOTH used by this shop's automation AND shared with
+        // another shop on the WABA must surface both reasons at once, so one
+        // confirm=1 is honest — the merchant saw everything they're agreeing to.
+        $shop = $this->connectedShop('SHARED');
+        $other = Shop::factory()->create();
+        WhatsappConnection::factory()->create(['shop_id' => $other->id, 'status' => 'connected', 'waba_id' => 'SHARED']);
+        $template = Template::factory()->create(['shop_id' => $shop->id, 'name' => 'promo', 'language' => 'en_US', 'meta_template_id' => 'M1']);
+        Template::factory()->create(['shop_id' => $other->id, 'name' => 'promo', 'language' => 'en_US', 'meta_template_id' => 'M1']);
+        Automation::factory()->create(['shop_id' => $shop->id, 'name' => 'Cart recovery', 'status' => 'active', 'config' => ['templateName' => 'promo']]);
+        Http::fake();
+
+        $this->withToken($this->sessionToken())
+            ->deleteJson("/api/herald/templates/{$template->id}")
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'template_delete_confirm')
+            ->assertJsonPath('warnings.0.code', 'template_in_use')
+            ->assertJsonPath('warnings.0.used_by.automations', ['Cart recovery'])
+            ->assertJsonPath('warnings.1.code', 'template_shared')
+            ->assertJsonPath('warnings.1.shops', [$other->domain]);
 
         $this->assertModelExists($template);
         Http::assertNothingSent();
