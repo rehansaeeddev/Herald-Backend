@@ -30,7 +30,13 @@ class RefreshWhatsAppTokens extends Command
             ->each(function (WhatsappConnection $connection) use ($connector, &$checked, &$refreshed, &$reauth) {
                 $checked++;
 
-                if (! $connector->healthCheck($connection)) {
+                $healthy = $connector->healthCheck($connection);
+
+                // Stamp when we last checked, so the dashboard can say "checked Xh
+                // ago" — after healthCheck, which may have flipped status + saved.
+                $connection->forceFill(['last_health_checked_at' => now()])->save();
+
+                if (! $healthy) {
                     $reauth++;
 
                     return;

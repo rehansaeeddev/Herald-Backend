@@ -37,6 +37,8 @@ class Shop extends Model
         'scopes',
         'installed_at',
         'uninstalled_at',
+        'last_webhook_received_at',
+        'last_webhook_topic',
     ];
 
     protected $hidden = [
@@ -54,6 +56,7 @@ class Shop extends Model
             'refresh_token_expires_at' => 'datetime',
             'installed_at' => 'datetime',
             'uninstalled_at' => 'datetime',
+            'last_webhook_received_at' => 'datetime',
         ];
     }
 
@@ -194,5 +197,11 @@ class Shop extends Model
     public function scheduledSends(): HasMany
     {
         return $this->hasMany(ScheduledSend::class);
+    }
+
+    /** Shopify webhooks that failed the HMAC check — the dashboard health signal. */
+    public function webhookRejections(): HasMany
+    {
+        return $this->hasMany(WebhookRejection::class);
     }
 }
