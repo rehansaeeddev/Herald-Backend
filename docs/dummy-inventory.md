@@ -221,7 +221,7 @@ Message/again (`POST /checkouts/{checkout}/recover` → `contacted_at`), Request
 
 ---
 
-## 5. Setup wizard — TO PORT (only 1 of 3 checkmarks is real)
+## 5. Setup wizard — PORTED (de-dummied)
 
 State is `done = [connected, automationsOn, testSent]` (`app.wizard.tsx:62-64`); the loader
 returns only `{metaAppId, metaConfigId, connected, phone}` (`:39-43`).
@@ -238,12 +238,27 @@ returns only `{metaAppId, metaConfigId, connected, phone}` (`:39-43`).
 | Progress bar / "{doneCount} of 3" | DUMMY (mixed) | `TASK_COUNT=3` (`:47`) over `[real, always-false, ephemeral]` | make real via the three real signals |
 | "Skip for now" | DEAD | `:136-139` toast+nav, nothing recorded → re-nags every visit | make real (persisted skip flag) or drop |
 
-### 5a. Backend to build
-One `GET /api/herald/setup/status` → `{connected, automations_active, test_sent}` composed
-from: `whatsapp_connections.status`; `automations` active count; and existence of an
-`activity_events` row with `meta->type='connection_test_send'`. No new column strictly
-required (optionally a `test_sent` timestamp; a persisted `onboarding_skipped` flag if
-"Skip" should stick).
+### 5a. Backend built
+`GET /api/herald/setup/status` (`SetupController@status`) → `{connected, automations_active,
+test_sent, dismissed_at}` composed from: `whatsapp_connections.status`; the `automations`
+active count; and the existence of an `activity_events` row `meta->type='connection_test_send'`
+(no new column for the three signals). `POST /setup/dismiss` persists **`shops.setup_dismissed_at`**
+(the one new column) so "Skip for now" sticks.
+
+### 5b. Resolution (what shipped)
+- **Three real signals.** The wizard is a status guide off `/setup/status`; each step links to
+  where the real action lives (Connect → Connection, Automations → Automations, Send-a-test →
+  the Dashboard's real test-message modal, reused). The fake `automationsOn` toggle, the
+  `DEFAULT_AUTOMATIONS` choice-list and the ephemeral `testSent` state are gone.
+- **Step 2** = `automations_active > 0`; its button goes to Automations (a one-click "enable
+  recommended" stays a later item — it needs matching approved templates first).
+- **"Skip for now" remembered** (`/setup/dismiss` → `setup_dismissed_at`). The Dashboard's
+  "Get Herald ready" nudge now hides when dismissed **or** all three are done, and gained the
+  third "Send yourself a test" step; the header "Setup wizard" button hides once all done.
+  *(Kept a low-key path back after a skip: the header button stays until all-done, so a skipped
+  merchant isn't stranded — only the nag is silenced.)*
+- **Dropped:** the hardcoded sample preview bubble (`…Oveelab. Order #1042 for PKR 3,890…`) —
+  a labelled sample, but a fake-specific one the honest guide doesn't need.
 
 ---
 
@@ -253,4 +268,4 @@ required (optionally a `test_sent` timestamp; a persisted `onboarding_skipped` f
 |---|---|---|
 | Automations | revenue attribution (`revenue_cents` writer); read/click aggregation (Meta status webhooks → new columns); orders-influenced attribution; wire/rebuild the builder onto `store/update + syncSteps` | Revenue/Read/Clicked/Orders-influenced → "—"; builder trimmed to fields with columns; both Recommended cards removed; unsupported triggers hidden |
 | Carts & orders | **DONE** — read API (checkouts/orders/COD lists, cursor-paginated) + `CartMetrics` bundle; `Order/CheckoutResource` | recovery-rate caption made true (phone-restricted, windowed); no-op search bar + dead row fields dropped |
-| Setup wizard | `GET /setup/status` (3 signals); optional skip flag | wizard checkmarks compute honestly; "Enable automations"/choice-list either wired or removed |
+| Setup wizard | **DONE** — `GET /setup/status` (3 real signals) + `POST /setup/dismiss` (`shops.setup_dismissed_at`) | wizard checkmarks compute honestly; enable-automations choice-list removed (→ link to Automations); skip persists; Dashboard nudge respects it |
