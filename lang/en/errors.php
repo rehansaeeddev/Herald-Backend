@@ -36,6 +36,8 @@ return [
 
     // Settings — messaging policy
     'invalid_quiet_hours' => 'Quiet hours need a start and end time like 22:00-08:00. Enter both in 24-hour time, or leave it blank for no quiet hours.',
+    'invalid_expiry' => 'Message expiry must be a whole number of hours between 1 and 72.',
+    'unknown_settings_category' => "That settings section can't be changed here.",
 
     // Analytics
     'invalid_range_days' => 'Choose a range of 7, 30 or 90 days.',

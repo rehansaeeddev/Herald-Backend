@@ -35,10 +35,11 @@ Route::prefix('herald')
     ->group(function () {
         Route::get('shop', [ShopController::class, 'show']);
 
-        // Settings — the shop's messaging policy (item 51). Reads/writes existing
-        // whatsapp_connections columns; the connection itself stays on Connection.
+        // Settings — the shop's settings hub (item 51), grouped by category. Reads/
+        // writes existing whatsapp_connections columns; the connection itself stays
+        // on Connection. Only editable categories accept a PATCH (sending, consent).
         Route::get('settings', [SettingsController::class, 'show']);
-        Route::put('settings', [SettingsController::class, 'update']);
+        Route::patch('settings/{category}', [SettingsController::class, 'update']);
 
         // Billing — Shopify Billing API (item 49). Plans live in config/herald.php.
         Route::get('billing', [BillingController::class, 'show']);

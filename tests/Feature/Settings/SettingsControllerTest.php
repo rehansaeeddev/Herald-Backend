@@ -3,10 +3,13 @@
 namespace Tests\Feature\Settings;
 
 use App\Enums\TemplateStatus;
+use App\Models\Automation;
 use App\Models\Checkout;
+use App\Models\Order;
 use App\Models\Shop;
 use App\Models\Template;
 use App\Models\WhatsappConnection;
+use App\Services\Commerce\AutomationScheduler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
@@ -14,8 +17,8 @@ use Tests\Concerns\InteractsWithShopify;
 use Tests\TestCase;
 
 /**
- * GET/PUT /settings — the messaging policy, plus proof that a saved setting
- * really flips the backend behaviour it claims.
+ * GET /settings (grouped) + PATCH /settings/{category}, plus proof that a saved
+ * setting really changes the backend behaviour it claims.
  */
 class SettingsControllerTest extends TestCase
 {
@@ -39,7 +42,7 @@ class SettingsControllerTest extends TestCase
 
         return WhatsappConnection::factory()->create(array_merge([
             'shop_id' => $shop->id, 'status' => 'connected', 'phone_number_id' => 'PN',
-            'access_token' => 'TOK',
+            'access_token' => 'TOK', 'phone_number' => '+92 300 1112222', 'display_name' => 'Oveelab',
         ], $overrides));
     }
 
@@ -49,9 +52,9 @@ class SettingsControllerTest extends TestCase
     }
 
     /** @param  array<string, mixed>  $body */
-    private function save(array $body): TestResponse
+    private function save(string $category, array $body): TestResponse
     {
-        return $this->withToken($this->sessionToken())->putJson('/api/herald/settings', $body);
+        return $this->withToken($this->sessionToken())->patchJson("/api/herald/settings/{$category}", $body);
     }
 
     private function recover(int $checkoutId): TestResponse
@@ -60,18 +63,24 @@ class SettingsControllerTest extends TestCase
             ->postJson("/api/herald/checkouts/{$checkoutId}/recover", ['template' => 'cart_reminder', 'language' => 'en_US']);
     }
 
-    public function test_show_returns_the_current_policy_when_connected(): void
+    public function test_show_groups_every_category_when_connected(): void
     {
-        $shop = $this->installedShop();
-        $this->connect($shop, ['allow_marketing' => false, 'require_opt_in' => false, 'quiet_hours' => '22:00-08:00']);
+        $shop = $this->installedShop(['name' => 'Oveelab', 'currency' => 'PKR', 'timezone' => 'Asia/Karachi']);
+        $this->connect($shop, ['allow_marketing' => false, 'require_opt_in' => false, 'quiet_hours' => '22:00-08:00', 'send_expiry_hours' => 6]);
 
         $this->settings()
             ->assertOk()
             ->assertJsonPath('connected', true)
-            ->assertJsonPath('messaging.allow_utility', true)
-            ->assertJsonPath('messaging.allow_marketing', false)
-            ->assertJsonPath('messaging.require_opt_in', false)
-            ->assertJsonPath('messaging.quiet_hours', '22:00-08:00');
+            ->assertJsonPath('general.store_name', 'Oveelab')
+            ->assertJsonPath('general.currency', 'PKR')
+            ->assertJsonPath('general.timezone', 'Asia/Karachi')
+            ->assertJsonPath('whatsapp.status', 'connected')
+            ->assertJsonPath('whatsapp.display_name', 'Oveelab')
+            ->assertJsonPath('sending.allow_utility', true)
+            ->assertJsonPath('sending.allow_marketing', false)
+            ->assertJsonPath('sending.quiet_hours', '22:00-08:00')
+            ->assertJsonPath('sending.message_expiry_hours', 6)
+            ->assertJsonPath('consent.require_opt_in', false);
     }
 
     public function test_show_returns_defaults_when_not_connected(): void
@@ -81,73 +90,90 @@ class SettingsControllerTest extends TestCase
         $this->settings()
             ->assertOk()
             ->assertJsonPath('connected', false)
-            ->assertJsonPath('messaging.allow_utility', true)
-            ->assertJsonPath('messaging.allow_marketing', true)
-            ->assertJsonPath('messaging.require_opt_in', true)
-            ->assertJsonPath('messaging.quiet_hours', null);
+            ->assertJsonPath('whatsapp.status', null)
+            ->assertJsonPath('sending.allow_utility', true)
+            ->assertJsonPath('sending.quiet_hours', null)
+            ->assertJsonPath('sending.message_expiry_hours', 24) // app default
+            ->assertJsonPath('consent.require_opt_in', true);
     }
 
-    public function test_save_persists_all_four_settings(): void
+    public function test_patch_sending_persists_only_the_fields_sent(): void
     {
         $shop = $this->installedShop();
         $connection = $this->connect($shop);
 
-        $this->save([
-            'allow_utility' => false, 'allow_marketing' => false,
-            'require_opt_in' => false, 'quiet_hours' => '21:00-07:00',
-        ])
+        $this->save('sending', ['allow_marketing' => false, 'quiet_hours' => '21:00-07:00', 'message_expiry_hours' => 6])
             ->assertOk()
-            ->assertJsonPath('messaging.allow_utility', false)
-            ->assertJsonPath('messaging.quiet_hours', '21:00-07:00');
+            ->assertJsonPath('sending.allow_marketing', false)
+            ->assertJsonPath('sending.quiet_hours', '21:00-07:00')
+            ->assertJsonPath('sending.message_expiry_hours', 6);
 
         $connection->refresh();
-        $this->assertFalse($connection->allow_utility);
         $this->assertFalse($connection->allow_marketing);
-        $this->assertFalse($connection->require_opt_in);
+        $this->assertTrue($connection->allow_utility);           // not sent → untouched
         $this->assertSame('21:00-07:00', $connection->quiet_hours);
+        $this->assertSame(6, $connection->send_expiry_hours);
     }
 
-    public function test_empty_quiet_hours_clears_it(): void
+    public function test_patch_sending_clears_quiet_hours_with_empty_string(): void
     {
         $shop = $this->installedShop();
         $connection = $this->connect($shop, ['quiet_hours' => '22:00-08:00']);
 
-        $this->save(['allow_utility' => true, 'allow_marketing' => true, 'require_opt_in' => true, 'quiet_hours' => ''])
-            ->assertOk()
-            ->assertJsonPath('messaging.quiet_hours', null);
-
+        $this->save('sending', ['quiet_hours' => ''])->assertOk()->assertJsonPath('sending.quiet_hours', null);
         $this->assertNull($connection->refresh()->quiet_hours);
     }
 
-    public function test_save_rejects_a_malformed_quiet_hours(): void
+    public function test_patch_sending_rejects_bad_quiet_hours(): void
     {
         $shop = $this->installedShop();
         $this->connect($shop);
 
-        $this->save(['allow_utility' => true, 'allow_marketing' => true, 'require_opt_in' => true, 'quiet_hours' => '9pm to 7am'])
+        $this->save('sending', ['quiet_hours' => 'evenings'])
             ->assertStatus(422)
             ->assertJsonPath('errors.quiet_hours.0', __('errors.invalid_quiet_hours'));
     }
 
-    public function test_save_rejects_a_non_boolean(): void
+    public function test_patch_sending_rejects_bad_expiry(): void
     {
         $shop = $this->installedShop();
         $this->connect($shop);
 
-        $this->save(['allow_utility' => 'maybe', 'allow_marketing' => true, 'require_opt_in' => true, 'quiet_hours' => null])
-            ->assertStatus(422);
+        $this->save('sending', ['message_expiry_hours' => 0])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.message_expiry_hours.0', __('errors.invalid_expiry'));
+        $this->save('sending', ['message_expiry_hours' => 999])->assertStatus(422);
     }
 
-    public function test_save_requires_a_connection(): void
+    public function test_patch_consent_persists(): void
+    {
+        $shop = $this->installedShop();
+        $connection = $this->connect($shop);
+
+        $this->save('consent', ['require_opt_in' => false])->assertOk()->assertJsonPath('consent.require_opt_in', false);
+        $this->assertFalse($connection->refresh()->require_opt_in);
+    }
+
+    public function test_patch_an_unknown_category_is_404(): void
+    {
+        $shop = $this->installedShop();
+        $this->connect($shop);
+
+        $this->save('general', ['store_name' => 'Nope'])
+            ->assertStatus(404)
+            ->assertJsonPath('code', 'unknown_settings_category');
+    }
+
+    public function test_patch_requires_a_connection(): void
     {
         $this->installedShop();
 
-        $this->save(['allow_utility' => true, 'allow_marketing' => true, 'require_opt_in' => true, 'quiet_hours' => null])
+        $this->save('sending', ['allow_utility' => false])
             ->assertStatus(409)
             ->assertJsonPath('code', 'not_connected');
     }
 
-    // ---- behaviour proof: a saved setting flips the real gate ----------------
+    // ---- behaviour proofs ---------------------------------------------------
 
     public function test_disabling_utility_blocks_a_utility_send(): void
     {
@@ -156,13 +182,9 @@ class SettingsControllerTest extends TestCase
         $checkout = Checkout::factory()->create(['shop_id' => $shop->id, 'wa_id' => '923001234567', 'status' => 'open']);
         Http::fake();
 
-        // Turn utility off through the settings endpoint...
-        $this->save(['allow_utility' => false, 'allow_marketing' => true, 'require_opt_in' => true, 'quiet_hours' => null])->assertOk();
+        $this->save('sending', ['allow_utility' => false])->assertOk();
 
-        // ...and the same recovery send is now refused by the consent gate.
-        $this->recover($checkout->id)
-            ->assertStatus(403)
-            ->assertJsonPath('code', 'category_disabled');
+        $this->recover($checkout->id)->assertStatus(403)->assertJsonPath('code', 'category_disabled');
         Http::assertNothingSent();
     }
 
@@ -173,10 +195,27 @@ class SettingsControllerTest extends TestCase
         $checkout = Checkout::factory()->create(['shop_id' => $shop->id, 'wa_id' => '923009999999', 'status' => 'open']);
         Http::fake(['https://graph.facebook.com/v26.0/*/messages' => Http::response(['messages' => [['id' => 'wamid.OK']]])]);
 
-        // With opt-in required, a fresh (non-subscribed) contact would be blocked;
-        // turn it off through settings and the utility send goes through.
-        $this->save(['allow_utility' => true, 'allow_marketing' => true, 'require_opt_in' => false, 'quiet_hours' => null])->assertOk();
+        $this->save('consent', ['require_opt_in' => false])->assertOk();
 
         $this->recover($checkout->id)->assertCreated();
+    }
+
+    public function test_message_expiry_sets_the_scheduled_send_ttl(): void
+    {
+        $shop = $this->installedShop();
+        $this->connect($shop);
+        $this->save('sending', ['message_expiry_hours' => 2])->assertOk();
+
+        // A freshly-enqueued send now expires 2 hours after its run time, not 24.
+        $automation = Automation::factory()->active()->create([
+            'shop_id' => $shop->id, 'trigger' => 'order_placed', 'category' => 'transactional',
+            'config' => ['templateName' => 'cart_reminder', 'delayMinutes' => 10, 'language' => 'en_US'],
+        ]);
+        $order = Order::factory()->create(['shop_id' => $shop->id, 'order_id' => 'ORD1', 'wa_id' => '923001234567']);
+
+        app(AutomationScheduler::class)->fireOrderTriggers($shop->fresh(), $order, true, null);
+
+        $send = $shop->scheduledSends()->sole();
+        $this->assertTrue($send->expires_at->equalTo($send->run_at->copy()->addHours(2)));
     }
 }

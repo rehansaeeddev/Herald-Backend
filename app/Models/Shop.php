@@ -70,6 +70,16 @@ class Shop extends Model
         return $this->access_token !== null && $this->uninstalled_at === null;
     }
 
+    /**
+     * How long a queued send stays valid before it expires — the shop's own
+     * Settings → Sending value, or the app default. Used by every enqueue site to
+     * stamp scheduled_sends.expires_at.
+     */
+    public function sendExpiryHours(): int
+    {
+        return (int) ($this->whatsappConnection?->send_expiry_hours ?? config('whatsapp.send_ttl_hours', 24));
+    }
+
     /** True when the access token is missing or (about to be) expired. */
     public function accessTokenNeedsRefresh(): bool
     {

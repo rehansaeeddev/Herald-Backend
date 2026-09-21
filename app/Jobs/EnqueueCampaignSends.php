@@ -56,7 +56,7 @@ class EnqueueCampaignSends implements ShouldQueue
             : null;
 
         $runAt = $this->runAt->toDateTimeString();
-        $expiresAt = $this->runAt->copy()->addHours((int) config('whatsapp.send_ttl_hours', 24))->toDateTimeString();
+        $expiresAt = $this->runAt->copy()->addHours($shop->sendExpiryHours())->toDateTimeString();
 
         // The template's body variables, in the order Meta expects (send_spec). We
         // resolve the campaign's mapping into each row's positional `variables` so

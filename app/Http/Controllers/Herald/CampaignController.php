@@ -159,7 +159,7 @@ class CampaignController extends Controller
             // Rows already exist — bring them forward to now (don't re-enqueue).
             $this->pendingRows($shop, $model)->update([
                 'run_at' => now(),
-                'expires_at' => now()->addHours((int) config('whatsapp.send_ttl_hours', 24)),
+                'expires_at' => now()->addHours($shop->sendExpiryHours()),
             ]);
         } else {
             EnqueueCampaignSends::dispatch($model, now(), $language);
@@ -209,7 +209,7 @@ class CampaignController extends Controller
             // dedupe_key would skip them and they'd keep the old time.
             $this->pendingRows($shop, $model)->update([
                 'run_at' => $runAt,
-                'expires_at' => $runAt->copy()->addHours((int) config('whatsapp.send_ttl_hours', 24)),
+                'expires_at' => $runAt->copy()->addHours($shop->sendExpiryHours()),
             ]);
         } else {
             EnqueueCampaignSends::dispatch($model, $runAt, $language);
