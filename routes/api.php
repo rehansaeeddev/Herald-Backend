@@ -58,6 +58,11 @@ Route::prefix('herald')
         // Abandoned checkout — manual recovery (item 29).
         Route::post('checkouts/{checkout}/recover', [CheckoutController::class, 'recover']);
 
+        // Carts & orders — read side (item 36). Lists are cursor-paginated; the
+        // tab counts + headline numbers come from the metrics bundle.
+        Route::get('commerce/checkouts', [CommerceController::class, 'checkouts']);
+        Route::get('commerce/orders', [CommerceController::class, 'orders']);
+        Route::get('commerce/metrics', [CommerceController::class, 'metrics']);
         // One-time carts + orders backfill from Shopify (item 28).
         Route::post('commerce/backfill', [CommerceController::class, 'backfill']);
 
