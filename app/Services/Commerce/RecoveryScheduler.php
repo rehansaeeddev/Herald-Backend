@@ -57,7 +57,7 @@ class RecoveryScheduler
                     'language' => $language,
                     'variables' => [],
                     'run_at' => $runAt,
-                    'expires_at' => $runAt->copy()->addHours((int) config('whatsapp.send_ttl_hours', 24)),
+                    'expires_at' => $runAt->copy()->addHours($shop->sendExpiryHours()),
                     'status' => 'pending',
                 ],
             );

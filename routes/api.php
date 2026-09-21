@@ -1,6 +1,8 @@
 <?php
 
+use App\Http\Controllers\Herald\AnalyticsController;
 use App\Http\Controllers\Herald\AutomationController;
+use App\Http\Controllers\Herald\BillingController;
 use App\Http\Controllers\Herald\CampaignController;
 use App\Http\Controllers\Herald\CheckoutController;
 use App\Http\Controllers\Herald\CommerceController;
@@ -11,6 +13,8 @@ use App\Http\Controllers\Herald\InboxController;
 use App\Http\Controllers\Herald\MediaController;
 use App\Http\Controllers\Herald\OrderController;
 use App\Http\Controllers\Herald\SegmentController;
+use App\Http\Controllers\Herald\SettingsController;
+use App\Http\Controllers\Herald\SetupController;
 use App\Http\Controllers\Herald\ShopController;
 use App\Http\Controllers\Herald\TemplateController;
 use App\Http\Controllers\Herald\WhatsAppConnectionController;
@@ -31,6 +35,16 @@ Route::prefix('herald')
     ->group(function () {
         Route::get('shop', [ShopController::class, 'show']);
 
+        // Settings — the shop's settings hub (item 51), grouped by category. Reads/
+        // writes existing whatsapp_connections columns; the connection itself stays
+        // on Connection. Only editable categories accept a PATCH (sending, consent).
+        Route::get('settings', [SettingsController::class, 'show']);
+        Route::patch('settings/{category}', [SettingsController::class, 'update']);
+
+        // Billing — Shopify Billing API (item 49). Plans live in config/herald.php.
+        Route::get('billing', [BillingController::class, 'show']);
+        Route::post('billing/subscribe', [BillingController::class, 'subscribe']);
+
         // Dashboard & activity feed data (item 35) — read-only. Metrics are
         // shop-scoped, date-ranged aggregates; the activity feed is cursor
         // paginated, category-filterable and exposes ids only (no PII).
@@ -38,6 +52,14 @@ Route::prefix('herald')
         Route::get('dashboard/overview', [DashboardController::class, 'overview']);
         Route::get('dashboard/health', [DashboardController::class, 'health']);
         Route::get('activity', [DashboardController::class, 'activity']);
+
+        // Analytics — daily time series over 7/30/90 days (item 52).
+        Route::get('analytics', [AnalyticsController::class, 'index']);
+
+        // Setup wizard status + persisted "skip" (item 37). Three real signals;
+        // no fake checkmarks.
+        Route::get('setup/status', [SetupController::class, 'status']);
+        Route::post('setup/dismiss', [SetupController::class, 'dismiss']);
 
         // Inbox — read side (item 19a).
         Route::get('conversations', [InboxController::class, 'index']);
@@ -58,6 +80,11 @@ Route::prefix('herald')
         // Abandoned checkout — manual recovery (item 29).
         Route::post('checkouts/{checkout}/recover', [CheckoutController::class, 'recover']);
 
+        // Carts & orders — read side (item 36). Lists are cursor-paginated; the
+        // tab counts + headline numbers come from the metrics bundle.
+        Route::get('commerce/checkouts', [CommerceController::class, 'checkouts']);
+        Route::get('commerce/orders', [CommerceController::class, 'orders']);
+        Route::get('commerce/metrics', [CommerceController::class, 'metrics']);
         // One-time carts + orders backfill from Shopify (item 28).
         Route::post('commerce/backfill', [CommerceController::class, 'backfill']);
 
@@ -88,6 +115,8 @@ Route::prefix('herald')
         // schedule/cancel/delete. Sending only ENQUEUES scheduled_sends (via a
         // queued fan-out job); the SendQueue worker (item 34) does the sending.
         Route::get('campaigns', [CampaignController::class, 'index']);
+        // Before {campaign} so "metrics" isn't captured as an id.
+        Route::get('campaigns/metrics', [CampaignController::class, 'metrics']);
         Route::post('campaigns', [CampaignController::class, 'store']);
         Route::get('campaigns/{campaign}', [CampaignController::class, 'show']);
         Route::post('campaigns/{campaign}/send', [CampaignController::class, 'send']);

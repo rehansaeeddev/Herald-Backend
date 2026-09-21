@@ -34,6 +34,18 @@ return [
     'window_closed' => "This customer hasn't replied in the last 24 hours. WhatsApp only allows an approved template now, so pick a template instead of typing a message.",
     'invalid_media' => "That media file can't be sent.",
 
+    // Settings — messaging policy
+    'invalid_quiet_hours' => 'Quiet hours need a start and end time like 22:00-08:00. Enter both in 24-hour time, or leave it blank for no quiet hours.',
+    'invalid_expiry' => 'Message expiry must be a whole number of hours between 1 and 72.',
+    'unknown_settings_category' => "That settings section can't be changed here.",
+
+    // Analytics
+    'invalid_range_days' => 'Choose a range of 7, 30 or 90 days.',
+
+    // Billing
+    'plan_unavailable' => "That plan isn't available yet. Choose a plan from the Billing page.",
+    'billing_failed' => "Shopify couldn't start the subscription. Please try again in a moment.",
+
     // Templates
     'template_not_approved' => 'The template ":template" is not approved by WhatsApp yet, so it cannot be sent. Check its status on the Templates page.',
     'template_needs_variables' => 'The template ":template" has blanks to fill in, and campaigns cannot fill them yet. Choose a template with no blanks.',
@@ -63,10 +75,13 @@ return [
     // Automations
     'trigger_not_supported' => 'The ":trigger" trigger is not available yet, so this automation cannot be turned on.',
     'not_configured' => 'Choose a template and a delay before turning this automation on.',
+    'automation_active_trigger' => 'Turn this automation off before changing its trigger, so messages already queued under the old trigger are not left to send.',
 
     // Campaigns
     'campaign_not_draft' => 'This campaign has already been sent or scheduled. Duplicate it if you want to send it again.',
     'campaign_not_deletable' => 'Only draft or cancelled campaigns can be deleted — cancel it first.',
+    'campaign_variables_unmapped' => 'Fill in every variable before sending: :vars.',
+    'campaign_fixed_value_invalid' => 'The value for ":variable" cannot be sent — remove :problems.',
 
     // Dashboard — date range / activity filters
     'invalid_date' => 'Dates must be formatted as YYYY-MM-DD.',
@@ -88,6 +103,7 @@ return [
         'cart_recovered' => ['label' => 'Not needed', 'detail' => 'The customer completed the order, so no reminder was sent.'],
         'consent_withdrawn' => ['label' => 'Unsubscribed', 'detail' => 'The customer opted out before this went out.'],
         'campaign_cancelled' => ['label' => 'Cancelled', 'detail' => 'You cancelled this campaign before it went out.'],
+        'automation_paused' => ['label' => 'Cancelled', 'detail' => 'You turned this automation off before this went out.'],
         'template_not_approved' => ['label' => 'Not sent', 'detail' => 'The template was no longer approved when this was due. Check the Templates page.'],
         'ambiguous_timeout' => ['label' => 'Unconfirmed', 'detail' => 'WhatsApp never confirmed this one. Open the conversation to check before sending it again.'],
         'send_failed' => ['label' => 'Failed', 'detail' => 'WhatsApp could not deliver this one.'],

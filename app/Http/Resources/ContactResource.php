@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Contact;
+use App\Services\WhatsApp\PhoneNumber;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -21,6 +22,9 @@ class ContactResource extends JsonResource
             'wa_id' => $this->wa_id,
             'name' => $this->name,
             'phone' => $this->phone,
+            // ISO alpha-2 country, derived from the E.164 number (computed, not
+            // stored). The client turns it into a country name for display.
+            'country' => PhoneNumber::region($this->wa_id),
             'email' => $this->email,
             'consent_status' => $this->consent_status,
             'opt_in' => $this->opt_in,

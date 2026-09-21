@@ -32,6 +32,18 @@ class Automation extends Model
         'tagged_vip',
     ];
 
+    /** Triggers the backend actually fires — the only ones create/switch may use. */
+    public static function supportedTriggers(): array
+    {
+        return array_values(array_diff(self::TRIGGERS, self::UNSUPPORTED_TRIGGERS));
+    }
+
+    /** False for an automation stuck on a trigger we can't fire yet (fixable in the builder). */
+    public function triggerSupported(): bool
+    {
+        return ! in_array($this->trigger, self::UNSUPPORTED_TRIGGERS, true);
+    }
+
     /** shop_id is intentionally excluded — create via $shop->automations(). */
     protected $fillable = [
         'name',

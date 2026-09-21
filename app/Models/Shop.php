@@ -39,6 +39,10 @@ class Shop extends Model
         'uninstalled_at',
         'last_webhook_received_at',
         'last_webhook_topic',
+        'setup_dismissed_at',
+        'plan',
+        'billing_status',
+        'subscription_id',
     ];
 
     protected $hidden = [
@@ -57,12 +61,23 @@ class Shop extends Model
             'installed_at' => 'datetime',
             'uninstalled_at' => 'datetime',
             'last_webhook_received_at' => 'datetime',
+            'setup_dismissed_at' => 'datetime',
         ];
     }
 
     public function isInstalled(): bool
     {
         return $this->access_token !== null && $this->uninstalled_at === null;
+    }
+
+    /**
+     * How long a queued send stays valid before it expires — the shop's own
+     * Settings → Sending value, or the app default. Used by every enqueue site to
+     * stamp scheduled_sends.expires_at.
+     */
+    public function sendExpiryHours(): int
+    {
+        return (int) ($this->whatsappConnection?->send_expiry_hours ?? config('whatsapp.send_ttl_hours', 24));
     }
 
     /** True when the access token is missing or (about to be) expired. */

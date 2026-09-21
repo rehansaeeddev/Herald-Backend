@@ -37,6 +37,7 @@ class WhatsappConnection extends Model
         'allow_marketing',
         'default_language',
         'quiet_hours',
+        'send_expiry_hours',
         'status_reason',
         'registration_pin',
         'test_numbers',
@@ -61,6 +62,7 @@ class WhatsappConnection extends Model
             'require_opt_in' => 'boolean',
             'allow_utility' => 'boolean',
             'allow_marketing' => 'boolean',
+            'send_expiry_hours' => 'integer',
             'test_numbers' => 'array',
         ];
     }

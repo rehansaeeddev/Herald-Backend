@@ -33,6 +33,30 @@ class AppWebhookController extends Controller
         return response()->noContent(200);
     }
 
+    /**
+     * app_subscriptions/update — keep the shop's billing status in step with
+     * Shopify (activation, cancellation, decline, freeze). Only the shop's current
+     * subscription is acted on; anything but active/pending leaves no live plan.
+     */
+    public function appSubscriptionUpdate(Request $request): Response
+    {
+        $shop = $this->shop($request);
+        $subscription = $request->input('app_subscription', []);
+        $id = $subscription['admin_graphql_api_id'] ?? null;
+        $status = $subscription['status'] ?? null;
+
+        if ($shop !== null && is_string($status) && $shop->subscription_id === $id) {
+            $lower = strtolower($status);
+            $shop->billing_status = $lower;
+            if (! in_array($lower, ['active', 'pending'], true)) {
+                $shop->plan = null;
+            }
+            $shop->save();
+        }
+
+        return response()->noContent(200);
+    }
+
     private function shop(Request $request): ?Shop
     {
         return Shop::query()

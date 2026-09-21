@@ -17,6 +17,8 @@ class Campaign extends Model
         'segment_id',
         'template_name',
         'template_language',
+        'template_variables',
+        'variable_fallback',
         'scheduled_at',
         'sent_at',
         'sent_count',
@@ -28,6 +30,7 @@ class Campaign extends Model
     protected function casts(): array
     {
         return [
+            'template_variables' => 'array',
             'scheduled_at' => 'datetime',
             'sent_at' => 'datetime',
             'sent_count' => 'integer',
