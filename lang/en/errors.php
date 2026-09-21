@@ -40,6 +40,10 @@ return [
     // Analytics
     'invalid_range_days' => 'Choose a range of 7, 30 or 90 days.',
 
+    // Billing
+    'plan_unavailable' => "That plan isn't available yet. Choose a plan from the Billing page.",
+    'billing_failed' => "Shopify couldn't start the subscription. Please try again in a moment.",
+
     // Templates
     'template_not_approved' => 'The template ":template" is not approved by WhatsApp yet, so it cannot be sent. Check its status on the Templates page.',
     'template_needs_variables' => 'The template ":template" has blanks to fill in, and campaigns cannot fill them yet. Choose a template with no blanks.',

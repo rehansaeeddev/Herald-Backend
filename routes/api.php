@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Herald\AnalyticsController;
 use App\Http\Controllers\Herald\AutomationController;
+use App\Http\Controllers\Herald\BillingController;
 use App\Http\Controllers\Herald\CampaignController;
 use App\Http\Controllers\Herald\CheckoutController;
 use App\Http\Controllers\Herald\CommerceController;
@@ -38,6 +39,10 @@ Route::prefix('herald')
         // whatsapp_connections columns; the connection itself stays on Connection.
         Route::get('settings', [SettingsController::class, 'show']);
         Route::put('settings', [SettingsController::class, 'update']);
+
+        // Billing — Shopify Billing API (item 49). Plans live in config/herald.php.
+        Route::get('billing', [BillingController::class, 'show']);
+        Route::post('billing/subscribe', [BillingController::class, 'subscribe']);
 
         // Dashboard & activity feed data (item 35) — read-only. Metrics are
         // shop-scoped, date-ranged aggregates; the activity feed is cursor

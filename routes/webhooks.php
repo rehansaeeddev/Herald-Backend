@@ -18,6 +18,10 @@ use Illuminate\Support\Facades\Route;
 Route::post('app/uninstalled', [AppWebhookController::class, 'uninstalled']);
 Route::post('app/scopes_update', [AppWebhookController::class, 'scopesUpdate']);
 
+// Billing — Shopify tells us when a subscription activates, is cancelled, etc.
+// (item 49). Add the topic to shopify.app.toml at deploy so Shopify sends it.
+Route::post('app_subscriptions/update', [AppWebhookController::class, 'appSubscriptionUpdate']);
+
 // Commerce ingest — one route per topic family (item 27).
 Route::post('checkouts', [CommerceWebhookController::class, 'checkouts']); // checkouts/create + update
 Route::post('orders', [CommerceWebhookController::class, 'orders']);       // orders/create + paid + updated

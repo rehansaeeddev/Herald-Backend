@@ -40,6 +40,9 @@ class Shop extends Model
         'last_webhook_received_at',
         'last_webhook_topic',
         'setup_dismissed_at',
+        'plan',
+        'billing_status',
+        'subscription_id',
     ];
 
     protected $hidden = [
