@@ -14,6 +14,69 @@ and every DUMMY/DEAD item is either **made real** (name the backend it needs) or
 **Sources:** Node = files at `port-base-f77cff6` in the `Herald` repo. Laravel = current
 `herald backend laravel`. Line cites are `file:line` from those revisions.
 
+**Provenance of the fake numbers.** They are not code literals — they are seeded DB rows
+written by the reference app's demo seeder `seed-demo.mjs`. A text search for `68391` or
+`14600` finds nothing in the source. The seeded per-row automation values (what a demo
+store shows) were: Abandoned cart recovery 14,600 / 84% / 31% / $56,141 · COD confirmation
+2,322 / 95% / 89% · Order confirmation 7,654 / 96% / 40% · Shipping update 6,944 / 97% /
+63% · Review request 1,478 / 90% / 24% / $12,250 · Win-back offer —. (Flag: no `61%`
+read-rate literal exists; the only 24% is Review request's *click* rate — the brief's
+"read 61% / click 24%" was a paraphrase, not a source value.)
+
+---
+
+## Locked decisions (this session)
+
+These are the final calls; they supersede any "make real OR drop" wording in the tables below.
+
+**Automations**
+- **Sent** — keep (real, `sends_count`, written by `SendQueue`).
+- **Delivered % + Read %** — **make REAL.** A new `AutomationStats` service joins
+  `scheduled_sends` (`kind='automation_send'`, grouped by `automation_id`) → `messages`,
+  exactly like `CampaignStats`. Show the **counts beside the rate** ("3 of 3 read") so small
+  numbers don't read as a triumphant 100%. Funnel semantics: Delivered% = delivered÷sent,
+  Read% = read÷delivered.
+- **Clicked** — **drop** (no link tracking; a separate feature).
+- **Revenue + Orders influenced** — **drop**, folded into ONE roadmap item:
+  *Revenue attribution (orders → campaign/automation sends)* — campaigns and automations
+  get it together. Nothing writes `campaigns.revenue_cents` or `automations.revenue_cents`;
+  until attribution exists, revenue is absent from both pages (not shown as 0).
+- **Recommended cards** — **drop** (they create drafts that can never activate).
+- **Triggers** — the create modal and builder offer only the three the backend fires
+  (`cart_abandoned`, `order_placed`, `order_fulfilled`). An existing automation on an
+  unsupported trigger shows **"Trigger not available yet"** (never "Paused"), and it must be
+  **fixable**: in the builder the merchant can switch it to a supported trigger (then
+  activate) or delete it — the message says what they can do.
+- **Builder** — rebuild on the real endpoints (`store` / `update`+`syncSteps` / `activate` /
+  `pause`), showing only fields that have columns: name, trigger, and the step sequence
+  (**template + delay only; no freeform body field** — the template is what's sent).
+  Conditions, frequency cap, skip rules, discount: **not shown** (a later design item, not a
+  port).
+- **KPI band** — 3 real cards: Messages sent · Read rate · Running now.
+- **Create flow** — keep the existing create MODAL (locked parity): name, trigger (three
+  supported only), "Template to send (optional)" with "— choose later —"; a picked template
+  becomes step 1; create draft → opens the builder route.
+
+**Setup wizard**
+- One `GET /api/herald/setup/status` → `{connected, automations_active, test_sent}`, from:
+  `whatsapp_connections.status`; the active-automation count; and the existence of an
+  `activity_events` row `meta->type='connection_test_send'`. **No new column** for these three.
+- Step 2 is done when `automations_active > 0`. Its button takes the merchant to Automations
+  (a one-click "enable recommended" is a later item — it needs matching approved templates first).
+- **"Skip for now" is remembered** — add `shops.setup_dismissed_at`; the Dashboard banner
+  respects it. When all three steps are done, the wizard stops being offered at all.
+
+**Carts & orders** (later — the most backend to build)
+- Build the read API with the **same cursor pagination** as the rest of the app.
+- The recovery-rate caption is made **TRUE**, not reworded: recovery rate = recovered ÷
+  abandoned carts **with a phone number** in the window (a cart with no phone can't be
+  recovered over WhatsApp — that is the meaningful metric).
+- **Drop the dead search bar** for now.
+
+**Testing** — no jsdom stack; Node tests at the layers that break (see
+`Herald/app/pages/inbox/templatePicker.test.ts`). Roadmap: *E2E smoke tests (Playwright
+against the harness)* for inbox template send on a closed window + campaign send.
+
 ---
 
 ## 1. Campaigns — PORTED (de-dummied)
