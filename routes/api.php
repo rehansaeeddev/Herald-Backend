@@ -11,6 +11,7 @@ use App\Http\Controllers\Herald\InboxController;
 use App\Http\Controllers\Herald\MediaController;
 use App\Http\Controllers\Herald\OrderController;
 use App\Http\Controllers\Herald\SegmentController;
+use App\Http\Controllers\Herald\SettingsController;
 use App\Http\Controllers\Herald\SetupController;
 use App\Http\Controllers\Herald\ShopController;
 use App\Http\Controllers\Herald\TemplateController;
@@ -31,6 +32,11 @@ Route::prefix('herald')
     ->middleware('shopify.session')
     ->group(function () {
         Route::get('shop', [ShopController::class, 'show']);
+
+        // Settings — the shop's messaging policy (item 51). Reads/writes existing
+        // whatsapp_connections columns; the connection itself stays on Connection.
+        Route::get('settings', [SettingsController::class, 'show']);
+        Route::put('settings', [SettingsController::class, 'update']);
 
         // Dashboard & activity feed data (item 35) — read-only. Metrics are
         // shop-scoped, date-ranged aggregates; the activity feed is cursor
