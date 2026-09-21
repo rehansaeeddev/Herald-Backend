@@ -20,12 +20,12 @@ class CampaignVariablesTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->vars = new CampaignVariables();
+        $this->vars = new CampaignVariables;
     }
 
     private function contact(?string $name): Contact
     {
-        $contact = new Contact();
+        $contact = new Contact;
         $contact->name = $name;
 
         return $contact;
@@ -33,7 +33,7 @@ class CampaignVariablesTest extends TestCase
 
     private function shop(string $name = 'Demo Store'): Shop
     {
-        $shop = new Shop();
+        $shop = new Shop;
         $shop->name = $name;
 
         return $shop;
@@ -41,7 +41,7 @@ class CampaignVariablesTest extends TestCase
 
     private function campaign(array $mapping, ?string $fallback = 'there'): Campaign
     {
-        $campaign = new Campaign();
+        $campaign = new Campaign;
         $campaign->template_variables = $mapping;
         $campaign->variable_fallback = $fallback;
 
@@ -123,7 +123,7 @@ class CampaignVariablesTest extends TestCase
         // A template SYNCED from Meta carries positional {{1}}/{{2}}, not our named
         // {{first_name}}. The order we resolve in must be the body order Meta reads,
         // or two values swap silently on the wire.
-        $template = new Template();
+        $template = new Template;
         $template->components = [['type' => 'BODY', 'text' => 'Hi {{1}}, your code is {{2}}']];
         $bodyVars = $template->send_spec['body_vars'];
         $this->assertSame(['1', '2'], $bodyVars);

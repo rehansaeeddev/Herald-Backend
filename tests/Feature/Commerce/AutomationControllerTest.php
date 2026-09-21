@@ -11,6 +11,7 @@ use App\Models\ScheduledSend;
 use App\Models\Shop;
 use App\Models\Template;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Tests\Concerns\InteractsWithShopify;
 use Tests\TestCase;
@@ -59,7 +60,7 @@ class AutomationControllerTest extends TestCase
     }
 
     /** A queued automation_send row (no message), at a given status/run time. */
-    private function queuedAutomationSend(Shop $shop, Automation $automation, string $status, \Illuminate\Support\Carbon $runAt): ScheduledSend
+    private function queuedAutomationSend(Shop $shop, Automation $automation, string $status, Carbon $runAt): ScheduledSend
     {
         $contact = Contact::factory()->create(['shop_id' => $shop->id]);
 

@@ -7,6 +7,7 @@ use App\Models\WebhookRejection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 use Tests\Concerns\InteractsWithShopify;
 use Tests\TestCase;
 
@@ -28,14 +29,14 @@ class WebhookHealthSignalsTest extends TestCase
         Http::preventStrayRequests();
     }
 
-    private function goodWebhook(array $headers = []): \Illuminate\Testing\TestResponse
+    private function goodWebhook(array $headers = []): TestResponse
     {
         return $this->postWebhook('/webhooks/app/scopes_update', [
             'current' => ['read_customers', 'read_orders'],
         ], array_merge(['X-Shopify-Topic' => 'orders/create'], $headers));
     }
 
-    private function forgedWebhook(): \Illuminate\Testing\TestResponse
+    private function forgedWebhook(): TestResponse
     {
         return $this->postWebhook('/webhooks/app/scopes_update', ['current' => ['read_orders']], [
             'X-Shopify-Hmac-Sha256' => base64_encode('forged'),

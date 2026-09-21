@@ -13,6 +13,7 @@ use App\Models\Segment;
 use App\Models\Shop;
 use App\Models\Template;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -564,7 +565,7 @@ class CampaignControllerTest extends TestCase
     }
 
     /** A campaign_send linked to an outbound message of a given status/time. */
-    private function campaignMessage(Shop $shop, Campaign $campaign, string $status, ?\Illuminate\Support\Carbon $at = null): void
+    private function campaignMessage(Shop $shop, Campaign $campaign, string $status, ?Carbon $at = null): void
     {
         $contact = $this->subscriber($shop);
         $conv = Conversation::factory()->create(['shop_id' => $shop->id, 'contact_id' => $contact->id]);
