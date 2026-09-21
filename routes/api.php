@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Herald\AnalyticsController;
 use App\Http\Controllers\Herald\AutomationController;
 use App\Http\Controllers\Herald\CampaignController;
 use App\Http\Controllers\Herald\CheckoutController;
@@ -45,6 +46,9 @@ Route::prefix('herald')
         Route::get('dashboard/overview', [DashboardController::class, 'overview']);
         Route::get('dashboard/health', [DashboardController::class, 'health']);
         Route::get('activity', [DashboardController::class, 'activity']);
+
+        // Analytics — daily time series over 7/30/90 days (item 52).
+        Route::get('analytics', [AnalyticsController::class, 'index']);
 
         // Setup wizard status + persisted "skip" (item 37). Three real signals;
         // no fake checkmarks.

@@ -37,6 +37,9 @@ return [
     // Settings — messaging policy
     'invalid_quiet_hours' => 'Quiet hours need a start and end time like 22:00-08:00. Enter both in 24-hour time, or leave it blank for no quiet hours.',
 
+    // Analytics
+    'invalid_range_days' => 'Choose a range of 7, 30 or 90 days.',
+
     // Templates
     'template_not_approved' => 'The template ":template" is not approved by WhatsApp yet, so it cannot be sent. Check its status on the Templates page.',
     'template_needs_variables' => 'The template ":template" has blanks to fill in, and campaigns cannot fill them yet. Choose a template with no blanks.',
