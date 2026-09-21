@@ -63,6 +63,7 @@ return [
     // Automations
     'trigger_not_supported' => 'The ":trigger" trigger is not available yet, so this automation cannot be turned on.',
     'not_configured' => 'Choose a template and a delay before turning this automation on.',
+    'automation_active_trigger' => 'Turn this automation off before changing its trigger, so messages already queued under the old trigger are not left to send.',
 
     // Campaigns
     'campaign_not_draft' => 'This campaign has already been sent or scheduled. Duplicate it if you want to send it again.',

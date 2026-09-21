@@ -108,6 +108,14 @@ class AutomationController extends Controller
         $model = $shop->automations()->findOrFail($automation);
         $data = $this->validatePayload($request, creating: false);
 
+        // Changing the trigger of a LIVE automation would leave sends already
+        // queued under the old trigger to still go out — so require it paused
+        // first. (Steps may change while active: queued sends carry their own
+        // template, so an edit only affects future firings.)
+        if (array_key_exists('trigger', $data) && $data['trigger'] !== $model->trigger && $model->status === 'active') {
+            return $this->error('automation_active_trigger', 422);
+        }
+
         DB::transaction(function () use ($model, $data): void {
             $fields = array_intersect_key($data, array_flip(['name', 'category', 'trigger', 'config']));
             if ($fields !== []) {

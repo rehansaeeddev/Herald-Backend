@@ -156,6 +156,26 @@ class AutomationControllerTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_trigger_cannot_be_changed_while_active(): void
+    {
+        $shop = $this->installedShop();
+        $automation = Automation::factory()->active()->create(['shop_id' => $shop->id, 'trigger' => 'order_placed']);
+
+        // A live automation must be paused before its trigger changes — otherwise
+        // sends already queued under the old trigger would still go out.
+        $this->req('patch', "automations/{$automation->id}", ['trigger' => 'order_fulfilled'])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'automation_active_trigger');
+        $this->assertSame('order_placed', $automation->fresh()->trigger);
+
+        // The same trigger (no change) is fine, and steps CAN be edited while live.
+        $this->req('patch', "automations/{$automation->id}", [
+            'trigger' => 'order_placed',
+            'steps' => [['template_name' => 'order_thanks', 'delay_minutes' => 30]],
+        ])->assertOk();
+        $this->assertSame(1, $automation->steps()->count());
+    }
+
     public function test_store_rejects_an_unsupported_trigger(): void
     {
         $this->installedShop();
