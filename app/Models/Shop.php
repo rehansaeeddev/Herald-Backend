@@ -39,6 +39,7 @@ class Shop extends Model
         'uninstalled_at',
         'last_webhook_received_at',
         'last_webhook_topic',
+        'setup_dismissed_at',
     ];
 
     protected $hidden = [
@@ -57,6 +58,7 @@ class Shop extends Model
             'installed_at' => 'datetime',
             'uninstalled_at' => 'datetime',
             'last_webhook_received_at' => 'datetime',
+            'setup_dismissed_at' => 'datetime',
         ];
     }
 

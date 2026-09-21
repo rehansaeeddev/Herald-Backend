@@ -11,6 +11,7 @@ use App\Http\Controllers\Herald\InboxController;
 use App\Http\Controllers\Herald\MediaController;
 use App\Http\Controllers\Herald\OrderController;
 use App\Http\Controllers\Herald\SegmentController;
+use App\Http\Controllers\Herald\SetupController;
 use App\Http\Controllers\Herald\ShopController;
 use App\Http\Controllers\Herald\TemplateController;
 use App\Http\Controllers\Herald\WhatsAppConnectionController;
@@ -38,6 +39,11 @@ Route::prefix('herald')
         Route::get('dashboard/overview', [DashboardController::class, 'overview']);
         Route::get('dashboard/health', [DashboardController::class, 'health']);
         Route::get('activity', [DashboardController::class, 'activity']);
+
+        // Setup wizard status + persisted "skip" (item 37). Three real signals;
+        // no fake checkmarks.
+        Route::get('setup/status', [SetupController::class, 'status']);
+        Route::post('setup/dismiss', [SetupController::class, 'dismiss']);
 
         // Inbox — read side (item 19a).
         Route::get('conversations', [InboxController::class, 'index']);
