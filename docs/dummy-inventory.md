@@ -165,7 +165,7 @@ modal offer triggers with no backend; both "Recommended" cards point at unsuppor
 
 ---
 
-## 4. Carts & orders — TO PORT (backend to build)
+## 4. Carts & orders — PORTED (de-dummied)
 
 In the Node source almost everything here is **REAL** (fed by webhooks + the Shopify
 backfill into `checkouts` / `orders`). The fakes are few; the real gap is that **Laravel
@@ -194,10 +194,30 @@ Persisting actions already have Laravel equivalents: Sync (`POST /commerce/backf
 Message/again (`POST /checkouts/{checkout}/recover` → `contacted_at`), Request/Resend COD
 (`POST /orders/{order}/cod/confirm` → `cod_status='pending'`).
 
-### 4c. Backend to build for this page
-- `GET /commerce/checkouts?status=open`, `GET /commerce/orders`, `GET /commerce/orders?cod=1` — per-row fields + totals, server-paginated (+ `?q=`/status filters if the search bar is kept).
-- A Carts metrics bundle: recovered revenue + count (reuse `DashboardController` SQL, windowed), **recovery rate**, **COD confirmation rate + waiting**, **missing-phone count** (the three rates/counts exist nowhere today).
-- `OrderResource` / `CheckoutResource`.
+### 4c. Backend built for this page
+- `GET /commerce/checkouts?status=open` (recovered filter too), `GET /commerce/orders`,
+  `GET /commerce/orders?cod=1` — `CommerceController@checkouts/orders`, cursor-paginated
+  (like `/activity`), `CheckoutResource` / `OrderResource`.
+- `GET /commerce/metrics` (`CartMetrics` service): recovered revenue + count, recovery
+  rate, COD confirmation rate + waiting, missing-phone count, and the three tab counts.
+
+### 4d. Resolution (what shipped)
+- **Recovery rate — caption made TRUE.** `CartMetrics::forShop` computes it as
+  recovered-with-phone ÷ (recovered-with-phone + open-with-phone), both sides restricted
+  to carts carrying a WhatsApp number and to the 3-day window, so "Of carts with a phone
+  number" is literally the math. **Recovered revenue** stays ALL recovered money in the
+  window (not under-reported); its caption is a plain count ("N recovered · last 3 days"),
+  not the original's base-mixing "X of Y carts" fraction. *(Judgment call flagged for
+  review: the locked decision pinned only the RATE; leaving revenue unrestricted + dropping
+  the fraction was the honest reading — easy to change if you'd rather the whole recovery
+  card be phone-restricted.)*
+- **Dropped:** the no-op search bar / filters, and the dead `recovered` / `recovered_order_id`
+  row fields (never exposed by the resources).
+- **Kept:** the "Missing phone" guidance copy; Sync / Message / Request-confirmation actions
+  (existing endpoints). Tab counts come from the metrics bundle (lists are cursor-paginated),
+  the same list/stats split Contacts uses.
+- Nav: the sidebar link is still **held** (per your call on the Automations link) — the page
+  is reachable at `/app/carts` and via the in-page "Automations" action, not yet in NAV_ITEMS.
 
 ---
 
@@ -232,5 +252,5 @@ required (optionally a `test_sent` timestamp; a persisted `onboarding_skipped` f
 | Page | New backend needed | Or drop → merchant sees |
 |---|---|---|
 | Automations | revenue attribution (`revenue_cents` writer); read/click aggregation (Meta status webhooks → new columns); orders-influenced attribution; wire/rebuild the builder onto `store/update + syncSteps` | Revenue/Read/Clicked/Orders-influenced → "—"; builder trimmed to fields with columns; both Recommended cards removed; unsupported triggers hidden |
-| Carts & orders | a whole read API: checkouts/orders/COD lists + a metrics bundle (recovered revenue windowed, recovery rate, COD rate + waiting, missing-phone count); `Order/CheckoutResource` | (nothing to drop — the numbers are real once the endpoints exist); fix the recovery-rate caption; drop the no-op search bar + dead row fields |
+| Carts & orders | **DONE** — read API (checkouts/orders/COD lists, cursor-paginated) + `CartMetrics` bundle; `Order/CheckoutResource` | recovery-rate caption made true (phone-restricted, windowed); no-op search bar + dead row fields dropped |
 | Setup wizard | `GET /setup/status` (3 signals); optional skip flag | wizard checkmarks compute honestly; "Enable automations"/choice-list either wired or removed |
