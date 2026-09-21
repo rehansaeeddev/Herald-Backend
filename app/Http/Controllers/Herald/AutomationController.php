@@ -174,6 +174,17 @@ class AutomationController extends Controller
         $model = $shop->automations()->findOrFail($automation);
 
         $model->update(['status' => 'paused']);
+
+        // Turning it off must stop messages already queued under it — otherwise a
+        // delayed step scheduled for later would still send, contradicting the UI.
+        // Same cancellation path as a template delete. Turning it back on enqueues
+        // fresh rows on the next trigger; these cancelled ones are never revived.
+        $shop->scheduledSends()
+            ->where('kind', 'automation_send')
+            ->where('automation_id', $model->id)
+            ->where('status', 'pending')
+            ->update(['status' => 'cancelled', 'last_error' => 'automation_paused']);
+
         $this->stampStats($model, $this->stats->for($model));
 
         return response()->json(new AutomationResource($model->load('steps')));

@@ -7,6 +7,7 @@ use App\Models\Automation;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Models\ScheduledSend;
 use App\Models\Shop;
 use App\Models\Template;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -54,6 +55,21 @@ class AutomationControllerTest extends TestCase
             'template_name' => 'order_thanks', 'language' => 'en_US', 'variables' => [],
             'run_at' => now()->subDay(), 'status' => 'sent',
             'dedupe_key' => "auto:{$automation->id}:{$contact->id}",
+        ]);
+    }
+
+    /** A queued automation_send row (no message), at a given status/run time. */
+    private function queuedAutomationSend(Shop $shop, Automation $automation, string $status, \Illuminate\Support\Carbon $runAt): ScheduledSend
+    {
+        $contact = Contact::factory()->create(['shop_id' => $shop->id]);
+
+        return $shop->scheduledSends()->create([
+            'kind' => 'automation_send', 'is_marketing' => false,
+            'automation_id' => $automation->id, 'contact_id' => $contact->id,
+            'wa_id' => $contact->wa_id, 'template_name' => 'order_thanks',
+            'language' => 'en_US', 'variables' => [],
+            'run_at' => $runAt, 'status' => $status,
+            'dedupe_key' => 'auto:'.$automation->id.':'.uniqid(),
         ]);
     }
 
@@ -174,6 +190,32 @@ class AutomationControllerTest extends TestCase
             'steps' => [['template_name' => 'order_thanks', 'delay_minutes' => 30]],
         ])->assertOk();
         $this->assertSame(1, $automation->steps()->count());
+    }
+
+    public function test_pausing_cancels_the_automations_pending_sends(): void
+    {
+        $shop = $this->installedShop();
+        $this->approvedTemplate($shop, 'order_thanks');
+        $automation = Automation::factory()->active()->create(['shop_id' => $shop->id, 'trigger' => 'order_placed']);
+        $automation->steps()->create(['position' => 1, 'template_name' => 'order_thanks', 'delay_minutes' => 0]);
+
+        // A delayed step already queued, plus one already sent (must be untouched).
+        $pending = $this->queuedAutomationSend($shop, $automation, 'pending', now()->addDay());
+        $sent = $this->queuedAutomationSend($shop, $automation, 'sent', now()->subDay());
+
+        $this->req('post', "automations/{$automation->id}/pause")
+            ->assertOk()
+            ->assertJsonPath('status', 'paused');
+
+        $this->assertSame('cancelled', $pending->fresh()->status);
+        $this->assertSame('automation_paused', $pending->fresh()->last_error);
+        // The send outcome resolves to a merchant-facing "Cancelled" label.
+        $this->assertSame('Cancelled', __('errors.send.automation_paused.label'));
+        $this->assertSame('sent', $sent->fresh()->status); // already-sent one untouched
+
+        // Turning it back on does NOT revive the cancelled send.
+        $this->req('post', "automations/{$automation->id}/activate")->assertOk();
+        $this->assertSame('cancelled', $pending->fresh()->status);
     }
 
     public function test_store_rejects_an_unsupported_trigger(): void

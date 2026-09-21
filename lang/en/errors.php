@@ -91,6 +91,7 @@ return [
         'cart_recovered' => ['label' => 'Not needed', 'detail' => 'The customer completed the order, so no reminder was sent.'],
         'consent_withdrawn' => ['label' => 'Unsubscribed', 'detail' => 'The customer opted out before this went out.'],
         'campaign_cancelled' => ['label' => 'Cancelled', 'detail' => 'You cancelled this campaign before it went out.'],
+        'automation_paused' => ['label' => 'Cancelled', 'detail' => 'You turned this automation off before this went out.'],
         'template_not_approved' => ['label' => 'Not sent', 'detail' => 'The template was no longer approved when this was due. Check the Templates page.'],
         'ambiguous_timeout' => ['label' => 'Unconfirmed', 'detail' => 'WhatsApp never confirmed this one. Open the conversation to check before sending it again.'],
         'send_failed' => ['label' => 'Failed', 'detail' => 'WhatsApp could not deliver this one.'],
