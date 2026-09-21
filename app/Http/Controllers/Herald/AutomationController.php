@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AutomationResource;
 use App\Models\Automation;
 use App\Models\Shop;
+use App\Services\Commerce\AutomationStats;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -22,6 +23,8 @@ use Illuminate\Validation\Rule;
  */
 class AutomationController extends Controller
 {
+    public function __construct(private readonly AutomationStats $stats) {}
+
     /** GET /api/herald/automations — list with a small metrics block. */
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -32,14 +35,33 @@ class AutomationController extends Controller
             ->orderByDesc('updated_at')
             ->get();
 
+        // Live funnel counters for every row in one grouped query, stamped on.
+        $statsMap = $this->stats->forShop($shop);
+        foreach ($automations as $automation) {
+            $this->stampStats($automation, $statsMap[$automation->id] ?? ['sent' => 0, 'delivered' => 0, 'read' => 0]);
+        }
+
+        $delivered = (int) $automations->sum('delivered_count');
+        $read = (int) $automations->sum('read_count');
+
+        // Real numbers only: messages sent + read rate + running-now. No revenue
+        // (nothing attributes an order to an automation) and no "orders influenced".
         return AutomationResource::collection($automations)->additional([
             'metrics' => [
-                'revenue_cents' => (int) $automations->sum('revenue_cents'),
-                'messages_sent' => (int) $automations->sum('sends_count'),
+                'messages_sent' => (int) $automations->sum('sent_count'),
+                'read_rate' => $delivered > 0 ? (int) round($read / $delivered * 100) : 0,
                 'active_count' => $automations->where('status', 'active')->count(),
                 'total_count' => $automations->count(),
             ],
         ]);
+    }
+
+    /** Stamp live {sent, delivered, read} counters onto an automation for the resource. */
+    private function stampStats(Automation $automation, array $counts): void
+    {
+        $automation->setAttribute('sent_count', $counts['sent']);
+        $automation->setAttribute('delivered_count', $counts['delivered']);
+        $automation->setAttribute('read_count', $counts['read']);
     }
 
     /** POST /api/herald/automations — create a draft automation (+ optional steps). */
@@ -64,6 +86,8 @@ class AutomationController extends Controller
             return $automation;
         });
 
+        $this->stampStats($automation, ['sent' => 0, 'delivered' => 0, 'read' => 0]);
+
         return response()->json(new AutomationResource($automation->load('steps')), 201);
     }
 
@@ -72,6 +96,7 @@ class AutomationController extends Controller
     {
         $shop = $this->shop($request);
         $model = $shop->automations()->with('steps')->findOrFail($automation);
+        $this->stampStats($model, $this->stats->for($model));
 
         return response()->json(new AutomationResource($model));
     }
@@ -84,7 +109,7 @@ class AutomationController extends Controller
         $data = $this->validatePayload($request, creating: false);
 
         DB::transaction(function () use ($model, $data): void {
-            $fields = array_intersect_key($data, array_flip(['name', 'category', 'config']));
+            $fields = array_intersect_key($data, array_flip(['name', 'category', 'trigger', 'config']));
             if ($fields !== []) {
                 $model->update($fields);
             }
@@ -94,7 +119,10 @@ class AutomationController extends Controller
             }
         });
 
-        return response()->json(new AutomationResource($model->load('steps')));
+        $model->load('steps');
+        $this->stampStats($model, $this->stats->for($model));
+
+        return response()->json(new AutomationResource($model));
     }
 
     /** POST /api/herald/automations/{automation}/activate — turn it on. */
@@ -126,6 +154,7 @@ class AutomationController extends Controller
         }
 
         $model->update(['status' => 'active']);
+        $this->stampStats($model, $this->stats->for($model));
 
         return response()->json(new AutomationResource($model->load('steps')));
     }
@@ -137,6 +166,7 @@ class AutomationController extends Controller
         $model = $shop->automations()->findOrFail($automation);
 
         $model->update(['status' => 'paused']);
+        $this->stampStats($model, $this->stats->for($model));
 
         return response()->json(new AutomationResource($model->load('steps')));
     }
@@ -159,8 +189,9 @@ class AutomationController extends Controller
     {
         return $request->validate([
             'name' => [$creating ? 'required' : 'sometimes', 'string', 'max:255'],
-            // Trigger is fixed at creation — you can't re-point an automation.
-            'trigger' => [$creating ? 'required' : 'prohibited', Rule::in(Automation::TRIGGERS)],
+            // Only triggers the backend actually fires. Update may switch the
+            // trigger so an automation stuck on an unsupported one is fixable.
+            'trigger' => [$creating ? 'required' : 'sometimes', Rule::in(Automation::supportedTriggers())],
             'category' => ['sometimes', 'nullable', Rule::in(['transactional', 'recovery', 'custom'])],
             'config' => ['sometimes', 'nullable', 'array'],
             'steps' => ['sometimes', 'nullable', 'array'],

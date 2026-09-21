@@ -4,6 +4,9 @@ namespace Tests\Feature\Commerce;
 
 use App\Enums\TemplateStatus;
 use App\Models\Automation;
+use App\Models\Contact;
+use App\Models\Conversation;
+use App\Models\Message;
 use App\Models\Shop;
 use App\Models\Template;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -35,18 +38,58 @@ class AutomationControllerTest extends TestCase
         ]);
     }
 
-    public function test_lists_automations_with_metrics(): void
+    /** An automation_send that already produced an outbound message of a given status. */
+    private function automationSend(Shop $shop, Automation $automation, string $status): void
+    {
+        $contact = Contact::factory()->create(['shop_id' => $shop->id]);
+        $conversation = Conversation::factory()->create(['shop_id' => $shop->id, 'contact_id' => $contact->id]);
+        $message = Message::factory()->create([
+            'shop_id' => $shop->id, 'conversation_id' => $conversation->id,
+            'direction' => 'outbound', 'status' => $status,
+        ]);
+        $shop->scheduledSends()->create([
+            'kind' => 'automation_send', 'is_marketing' => false,
+            'automation_id' => $automation->id, 'contact_id' => $contact->id,
+            'message_id' => $message->id, 'wa_id' => $contact->wa_id,
+            'template_name' => 'order_thanks', 'language' => 'en_US', 'variables' => [],
+            'run_at' => now()->subDay(), 'status' => 'sent',
+            'dedupe_key' => "auto:{$automation->id}:{$contact->id}",
+        ]);
+    }
+
+    public function test_lists_automations_with_real_metrics(): void
     {
         $shop = $this->installedShop();
-        Automation::factory()->active()->create(['shop_id' => $shop->id, 'sends_count' => 5, 'revenue_cents' => 1000]);
+        $active = Automation::factory()->active()->create(['shop_id' => $shop->id]);
         Automation::factory()->create(['shop_id' => $shop->id]); // draft
+
+        // Three real sends: one read, one delivered, one only sent.
+        $this->automationSend($shop, $active, 'read');
+        $this->automationSend($shop, $active, 'delivered');
+        $this->automationSend($shop, $active, 'sent');
 
         $this->req('get', 'automations')
             ->assertOk()
             ->assertJsonPath('metrics.total_count', 2)
             ->assertJsonPath('metrics.active_count', 1)
-            ->assertJsonPath('metrics.messages_sent', 5)
-            ->assertJsonPath('metrics.revenue_cents', 1000);
+            ->assertJsonPath('metrics.messages_sent', 3)   // sent + delivered + read
+            ->assertJsonPath('metrics.read_rate', 50)      // read 1 / delivered 2
+            ->assertJsonMissingPath('metrics.revenue_cents'); // no fake revenue
+    }
+
+    public function test_per_row_funnel_counters_are_computed(): void
+    {
+        $shop = $this->installedShop();
+        $automation = Automation::factory()->active()->create(['shop_id' => $shop->id]);
+        $this->automationSend($shop, $automation, 'read');
+        $this->automationSend($shop, $automation, 'delivered');
+
+        $this->req('get', "automations/{$automation->id}")
+            ->assertOk()
+            ->assertJsonPath('sent_count', 2)
+            ->assertJsonPath('delivered_count', 2)
+            ->assertJsonPath('read_count', 1)
+            ->assertJsonMissingPath('revenue_cents');
     }
 
     public function test_creates_a_draft_with_steps(): void
@@ -97,13 +140,39 @@ class AutomationControllerTest extends TestCase
         $this->assertDatabaseMissing('automation_steps', ['automation_id' => $automation->id, 'template_name' => 'old']);
     }
 
-    public function test_trigger_cannot_be_changed_on_update(): void
+    public function test_trigger_can_be_switched_to_a_supported_one_but_not_an_unsupported_one(): void
     {
         $shop = $this->installedShop();
-        $automation = Automation::factory()->create(['shop_id' => $shop->id, 'trigger' => 'order_placed']);
+        // An automation stuck on an unsupported trigger must be fixable in the builder.
+        $automation = Automation::factory()->create(['shop_id' => $shop->id, 'trigger' => 'back_in_stock']);
 
         $this->req('patch', "automations/{$automation->id}", ['trigger' => 'order_fulfilled'])
+            ->assertOk()
+            ->assertJsonPath('trigger', 'order_fulfilled')
+            ->assertJsonPath('trigger_supported', true);
+
+        // But it can never be re-pointed at another unsupported trigger.
+        $this->req('patch', "automations/{$automation->id}", ['trigger' => 'tagged_vip'])
             ->assertStatus(422);
+    }
+
+    public function test_store_rejects_an_unsupported_trigger(): void
+    {
+        $this->installedShop();
+
+        // Known trigger, but one the backend can't fire — the API won't create it.
+        $this->req('post', 'automations', ['name' => 'Restock ping', 'trigger' => 'back_in_stock'])
+            ->assertStatus(422);
+    }
+
+    public function test_resource_flags_an_unsupported_trigger(): void
+    {
+        $shop = $this->installedShop();
+        $automation = Automation::factory()->create(['shop_id' => $shop->id, 'trigger' => 'tagged_vip']);
+
+        $this->req('get', "automations/{$automation->id}")
+            ->assertOk()
+            ->assertJsonPath('trigger_supported', false);
     }
 
     public function test_activate_rejects_an_unconfigured_automation(): void
