@@ -1,66 +1,81 @@
-# Settings — design
+# Settings — design (Shopify-admin layout)
 
-Fresh build (not a port). The old `app.settings.tsx` stub was mostly fake — local
-writes that changed nothing, security toggles we must never expose, and profile
-fields we can't push to Meta. This page carries **only settings that change real
-backend behaviour**, and nothing that already lives on another page.
+Reworked from the first flat "messaging policy" build into a Shopify-admin-style
+**settings hub**: a two-column page with a left category nav and right content
+cards, one route per category. The real editable settings are unchanged
+(`whatsapp_connections` columns) — this is a layout + API-shape change plus one new
+column (message expiry).
 
-## What's on the page
+> Built from the written spec + Shopify's standard Settings layout; the attached
+> screenshot wasn't available in the build context, so the exact spacing/glyphs
+> should be eyeballed against it.
 
-One **"Messaging policy"** section. Every control maps to a `whatsapp_connections`
-column with named backend behaviour:
+## Layout
+- Two columns. **Left**: a nav card — shop name + `.myshopify.com` domain (from
+  `useShop`), a client-side search that filters category names, and the category
+  list (each an `s-icon` + label, active one highlighted). No staff footer.
+- **Right**: the active category — title with its icon, then stacked `s-section`
+  cards: heading + subdued description, grouped rows (icon / title / subtitle /
+  chevron → a Herald page), form fields with helper text, and an optional grey
+  footer band with a note + link.
+- Polaris web components + the app's established controls: `TextInput`
+  (`s-text-field`), the native-styled `Select`, native checkboxes/radios (the app
+  found `s-select`/`s-choice-list`/`s-checkbox` unreliable), `s-box`/`s-icon`/`s-badge`,
+  and native `<button>` rows for the nav/clickable rows (no `s-clickable` in the
+  typings). Icons are `s-icon type=…` (App Bridge set; degrade to no glyph if a name
+  isn't in the set — cosmetic).
+- App Bridge nav keeps ONE "Settings" item; the category nav lives inside the page.
 
-| Control | Column (today) | What it changes | Default |
-|---|---|---|---|
-| Send utility messages | `allow_utility` (bool) | Off → `Inbox::assertTemplateAllowed` blocks every utility/authentication template with `category_disabled` (order confirmations, shipping, COD requests, cart recovery all stop). | on |
-| Send marketing messages | `allow_marketing` (bool) | Off → marketing templates blocked with `category_disabled` (campaigns/promos stop). | on |
-| Require opt-in for utility messages | `require_opt_in` (bool) | On → utility templates only reach `subscribed` contacts (`not_opted_in` otherwise). Marketing **always** requires opt-in regardless of this flag. | on |
-| Quiet hours | `quiet_hours` (string `HH:MM-HH:MM`, or empty) | `SendQueue::quietHoursResume` postpones any send due inside the window (connection tz → shop tz → UTC) to the instant it ends — nothing is dropped. Empty = no quiet hours. | none (null) |
+## Routing
+- `/app/settings/:category`. `/app/settings` → `/app/settings/general` on desktop.
+- Mobile (`max-width: 768px`): `/app/settings` shows the nav as a full-width list;
+  a category opens its page with a **Back** action to the list.
+- Chevron rows link to existing Herald pages (Connection, Billing, Contacts,
+  Activity) — no dead rows, no new sub-routes needed (editable settings are inline
+  fields, as in Shopify's own inline setting cards).
 
-All four are existing columns (migration `2026_09_17_000100`), so nothing new is
-stored.
+## Saving (App Bridge contextual save bar)
+- A `<form data-save-bar>` per category: App Bridge shows the contextual bar on the
+  first change, **Save** submits (validate → PATCH only the changed fields → reseat
+  the baseline), **Discard** resets to the loaded values, and leaving dirty triggers
+  leave-confirmation. Validation errors render inline under the field with the
+  `errors.php` code's message. (Only visible in the real admin — the harness stubs
+  App Bridge; verify the bar on a live store.) The dirty/diff/validate logic is pure
+  and unit-tested.
 
-### Deliberately NOT here (and why)
-- **WhatsApp connection / credentials / test numbers** → stay on the **Connection**
-  page (the page links there). No duplication.
-- **`default_language`** → dead column, drives no behaviour anywhere in the backend
-  (`grep` finds no reader). Dropped rather than shown as a fake control.
-- **Business profile (display name, category, description), webhook URL / verify
-  token / signature-verification toggle, click-to-chat QR, danger zone** → dropped:
-  they change nothing in our backend (profile fields would need a Meta profile push
-  we don't have; the webhook verify + HMAC are app-level and always-on — a
-  merchant-facing "turn off signature verification" is a security foot-gun we won't
-  ship), or they belong on Connection.
+## Categories → fields → source → behaviour
 
-## Endpoints
+| Category | Field | Source (column/endpoint) | Editable? | Behaviour |
+|---|---|---|---|---|
+| **General** | Store name, domain, currency, time zone | `shops.name/domain/currency/timezone` (Shopify-synced) | read-only | Display; footer link "To change your time zone, go to Shopify settings" → `shopify://admin/settings/general` |
+| **WhatsApp** | Number, display name, status badge | `whatsapp_connections.phone_number/display_name/status` | read-only | Chevron row → Connection page (the connect flow lives there) |
+| **Sending** | Quiet hours (HH:MM-HH:MM) | `whatsapp_connections.quiet_hours` | ✅ | `SendQueue::quietHoursResume` postpones a due send to the window's end (`quiet_hours` outcome) |
+| **Sending** | Message expiry (hours) | `whatsapp_connections.send_expiry_hours` (**new**, null→config default 24) | ✅ | Sets `scheduled_sends.expires_at = run_at + N h`; `SendQueue` marks a past-expiry send `expired` |
+| **Customer consent** | Message types (utility / marketing) | `whatsapp_connections.allow_utility` / `allow_marketing` | ✅ | `Inbox::assertTemplateAllowed` blocks a disabled category (`category_disabled`) |
+| **Customer consent** | Require opt-in (utility) | `whatsapp_connections.require_opt_in` | ✅ | Utility only reaches `subscribed` contacts (`not_opted_in`). Marketing always needs opt-in. |
+| **Customer consent** | Opt-in sources · STOP/START | `ConsentKeywords` (inbound webhook) | read-only | Explanation; STOP/START handled automatically. Link to Contacts. |
+| **Plan & billing** | Current plan | Billing page | read-only | Chevron row → Billing page |
+| **Data & privacy** | What Herald stores · export · uninstall | Contacts export (`/contacts/{id}/export`), GDPR redact | read-only | Explanation + chevron to Contacts (per-contact export); privacy-policy link only if `config('herald.privacy_url')` is set |
+| **Resources** | Activity log | `/activity` page | read-only | Chevron row → Activity page; support link only if `config('herald.support_url')` set |
 
-- `GET /api/herald/settings` → `{ connected: bool, messaging: { allow_utility,
-  allow_marketing, require_opt_in, quiet_hours } }`. When there's no connection row,
-  `connected:false` and `messaging` echoes the column defaults (page renders the
-  controls read-only with a "Connect WhatsApp first" link).
-- `PUT /api/herald/settings` → validates, saves onto the shop's connection, returns
-  the same shape. No connection row → **409 `not_connected`** (can't set a messaging
-  policy before WhatsApp is connected).
+A category with nothing real is hidden — here all seven have real content.
 
-## Validation & error codes
-- `allow_utility`, `allow_marketing`, `require_opt_in`: `required|boolean`.
-- `quiet_hours`: `nullable`; empty string (clears it) or `HH:MM-HH:MM` in 24-hour
-  time. Anything else → **422 `invalid_quiet_hours`** (new).
-- No connection on save → **409 `not_connected`** (existing message).
-
-## Dummy check
-Every control is a real column with a named reader (`Inbox` gate / `SendQueue`).
-No control that changes nothing; no fake toast — the page shows the API's real
-success/failure. Save is explicit (a Save button), not an autosave that lies.
+## Backend
+- `GET /settings` → grouped `{ connected, general, whatsapp, sending, consent }`
+  (billing / data / resources are static/navigational — no server data needed).
+- `PATCH /settings/{category}` for `sending` and `consent` only (others → 404). Partial
+  bodies (only-changed). No connection → 409 `not_connected`.
+- New column `whatsapp_connections.send_expiry_hours` (unsigned, nullable). `Shop::
+  sendExpiryHours()` returns it or the config default; the five enqueue sites use it.
+- Errors: keep `invalid_quiet_hours`; add `invalid_expiry` (1–72 hours).
 
 ## Tests
-- read: connected → current values; not connected → `connected:false` + defaults.
-- save: persists all four; response echoes them; shop-scoped.
-- validation: bad `quiet_hours` → 422 `invalid_quiet_hours`; non-boolean → 422.
-- no connection → save 409 `not_connected`.
-- **behaviour proof (through the save endpoint):**
-  - save `allow_utility=false` → a utility recovery send is blocked (`category_disabled`).
-  - save `require_opt_in=false` → a utility send reaches a non-subscribed contact.
-  - `allow_marketing` gate + `quiet_hours` postponement already proven by
-    `InboxReplyTest` (marketing → `category_disabled`) and
-    `SendQueueTest::test_postpones_to_the_end_of_quiet_hours`.
+- Backend: grouped read (connected + not); PATCH sending/consent persist + validation
+  (`invalid_quiet_hours`, `invalid_expiry`, `not_connected`, non-editable category 404);
+  behaviour proofs — disabling a category blocks a send, dropping opt-in reaches a
+  non-subscribed contact (via the save endpoint), **message expiry sets a scheduled
+  send's `expires_at`** to run_at + N h; quiet-hours postponement cited from
+  `SendQueueTest`.
+- Frontend: route per category; nav search filter; save/discard dirty + only-changed
+  diff (pure helpers); mobile list → category → back (viewport hook). Harness fixtures
+  per category.
