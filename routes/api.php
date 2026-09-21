@@ -88,6 +88,8 @@ Route::prefix('herald')
         // schedule/cancel/delete. Sending only ENQUEUES scheduled_sends (via a
         // queued fan-out job); the SendQueue worker (item 34) does the sending.
         Route::get('campaigns', [CampaignController::class, 'index']);
+        // Before {campaign} so "metrics" isn't captured as an id.
+        Route::get('campaigns/metrics', [CampaignController::class, 'metrics']);
         Route::post('campaigns', [CampaignController::class, 'store']);
         Route::get('campaigns/{campaign}', [CampaignController::class, 'show']);
         Route::post('campaigns/{campaign}/send', [CampaignController::class, 'send']);

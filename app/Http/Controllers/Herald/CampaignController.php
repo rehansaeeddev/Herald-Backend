@@ -17,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
@@ -53,6 +54,39 @@ class CampaignController extends Controller
             ->get();
 
         return CampaignResource::collection($campaigns);
+    }
+
+    /**
+     * GET /api/herald/campaigns/metrics — the KPI band. Only real numbers: how
+     * many campaign messages went out in the last 30 days and what share of the
+     * delivered ones were read. (Revenue is intentionally absent — nothing
+     * attributes an order to a campaign yet; see TASKS.md.)
+     */
+    public function metrics(Request $request): JsonResponse
+    {
+        $shop = $this->shop($request);
+
+        $row = DB::table('scheduled_sends as ss')
+            ->join('messages as m', 'm.id', '=', 'ss.message_id')
+            ->where('ss.shop_id', $shop->id)
+            ->where('ss.kind', 'campaign_send')
+            ->where('m.created_at', '>=', now()->subDays(30))
+            ->selectRaw(
+                "SUM(CASE WHEN m.status IN ('sent', 'delivered', 'read') THEN 1 ELSE 0 END) as sent,"
+                ."SUM(CASE WHEN m.status IN ('delivered', 'read') THEN 1 ELSE 0 END) as delivered,"
+                ."SUM(CASE WHEN m.status = 'read' THEN 1 ELSE 0 END) as read"
+            )
+            ->first();
+
+        $sent = (int) ($row->sent ?? 0);
+        $delivered = (int) ($row->delivered ?? 0);
+        $read = (int) ($row->read ?? 0);
+
+        return response()->json([
+            'messages_sent' => $sent,
+            'read_rate' => $delivered > 0 ? (int) round($read / $delivered * 100) : 0,
+            'range_days' => 30,
+        ]);
     }
 
     /** POST /api/herald/campaigns — create a draft. */

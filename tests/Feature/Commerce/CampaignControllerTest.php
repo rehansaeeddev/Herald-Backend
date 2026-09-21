@@ -543,6 +543,38 @@ class CampaignControllerTest extends TestCase
         $this->assertSame('es_ES', ScheduledSend::where('campaign_id', $id)->firstOrFail()->language);
     }
 
+    public function test_metrics_reports_sent_and_read_rate_for_the_last_30_days(): void
+    {
+        $shop = $this->installedShop();
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id]);
+
+        $this->campaignMessage($shop, $campaign, 'read');      // delivered + read
+        $this->campaignMessage($shop, $campaign, 'read');      // delivered + read
+        $this->campaignMessage($shop, $campaign, 'delivered'); // delivered, unread
+        $this->campaignMessage($shop, $campaign, 'sent');      // sent, not delivered
+        $this->campaignMessage($shop, $campaign, 'failed');    // not a send
+        $this->campaignMessage($shop, $campaign, 'read', now()->subDays(40)); // out of window
+
+        // sent = 4 (read+read+delivered+sent); delivered = 3; read = 2 → 67%.
+        $this->req('get', 'campaigns/metrics')
+            ->assertOk()
+            ->assertJsonPath('messages_sent', 4)
+            ->assertJsonPath('read_rate', 67)
+            ->assertJsonPath('range_days', 30);
+    }
+
+    /** A campaign_send linked to an outbound message of a given status/time. */
+    private function campaignMessage(Shop $shop, Campaign $campaign, string $status, ?\Illuminate\Support\Carbon $at = null): void
+    {
+        $contact = $this->subscriber($shop);
+        $conv = Conversation::factory()->create(['shop_id' => $shop->id, 'contact_id' => $contact->id]);
+        $message = Message::factory()->create([
+            'shop_id' => $shop->id, 'conversation_id' => $conv->id,
+            'direction' => 'outbound', 'status' => $status, 'created_at' => $at ?? now(),
+        ]);
+        $this->linkSend($shop, $campaign, $contact, $message);
+    }
+
     /** A campaign_send whose worker run already produced a message. */
     private function linkSend(Shop $shop, Campaign $campaign, Contact $contact, Message $message): ScheduledSend
     {
