@@ -117,4 +117,24 @@ class CartMetricsTest extends TestCase
             ->assertJsonPath('recovered_revenue_cents', 0)
             ->assertJsonPath('counts.cod', 0);
     }
+
+    public function test_recovered_revenue_counts_only_the_shop_currency(): void
+    {
+        $shop = $this->installedShop(['currency' => 'PKR']);
+        $in = now()->subDay();
+
+        // Shop-currency recovered cart — counts.
+        Checkout::factory()->recovered()->create(['shop_id' => $shop->id, 'currency' => 'PKR', 'wa_id' => '923000000001', 'total_cents' => 1000, 'recovered_at' => $in]);
+        // Null currency — treated as the shop's, counts.
+        Checkout::factory()->recovered()->create(['shop_id' => $shop->id, 'currency' => null, 'wa_id' => '923000000002', 'total_cents' => 500, 'recovered_at' => $in]);
+        // A presentment currency that isn't the shop's — excluded from the shop-
+        // currency total (and the recovered count, so the two agree).
+        Checkout::factory()->recovered()->create(['shop_id' => $shop->id, 'currency' => 'USD', 'wa_id' => '923000000003', 'total_cents' => 9999, 'recovered_at' => $in]);
+
+        $this->metrics()
+            ->assertOk()
+            ->assertJsonPath('currency', 'PKR')
+            ->assertJsonPath('recovered_revenue_cents', 1500)
+            ->assertJsonPath('recovered_count', 2);
+    }
 }

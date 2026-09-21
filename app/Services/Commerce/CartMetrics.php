@@ -44,11 +44,22 @@ class CartMetrics
     {
         $since = now()->subDays(self::WINDOW_DAYS);
 
-        // Recovered carts in the window: total money back + count (all of them),
-        // and the phone-reachable subset that feeds the recovery-rate numerator.
+        // Only count money that's in the shop's own currency. Both ingest paths store
+        // total_cents in shop currency already (webhook `currency` field + shop-
+        // currency total_price; backfill uses totalPriceSet.shopMoney), so this is
+        // defence-in-depth: a stray presentment-currency row can't pollute a total
+        // we then label with the shop currency. Rows with a null currency are
+        // treated as the shop's; the filter is skipped when the shop currency is
+        // unknown (we can't tell, so we don't drop anything).
+        $shopCurrency = $shop->currency;
+        $sameCurrency = fn ($q) => $q->where('currency', $shopCurrency)->orWhereNull('currency');
+
+        // Recovered carts in the window: total money back + count, and the phone-
+        // reachable subset that feeds the recovery-rate numerator — all shop-currency.
         $recovered = $shop->checkouts()
             ->where('status', 'recovered')
             ->whereBetween('recovered_at', [$since, now()])
+            ->when($shopCurrency !== null, fn ($q) => $q->where($sameCurrency))
             ->toBase()
             ->selectRaw(
                 'count(*) as total,'
@@ -67,6 +78,7 @@ class CartMetrics
             ->where('status', 'open')
             ->whereNotNull('wa_id')
             ->where('abandoned_at', '>=', $since)
+            ->when($shopCurrency !== null, fn ($q) => $q->where($sameCurrency))
             ->count();
 
         $cartsWithPhoneInWindow = $recoveredWithPhone + $openWithPhone;
