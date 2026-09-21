@@ -67,6 +67,8 @@ return [
     // Campaigns
     'campaign_not_draft' => 'This campaign has already been sent or scheduled. Duplicate it if you want to send it again.',
     'campaign_not_deletable' => 'Only draft or cancelled campaigns can be deleted — cancel it first.',
+    'campaign_variables_unmapped' => 'Fill in every variable before sending: :vars.',
+    'campaign_fixed_value_invalid' => 'The value for ":variable" cannot be sent — remove :problems.',
 
     // Dashboard — date range / activity filters
     'invalid_date' => 'Dates must be formatted as YYYY-MM-DD.',

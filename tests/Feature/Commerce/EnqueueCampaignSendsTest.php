@@ -2,10 +2,12 @@
 
 namespace Tests\Feature\Commerce;
 
+use App\Enums\TemplateStatus;
 use App\Jobs\EnqueueCampaignSends;
 use App\Models\Campaign;
 use App\Models\Contact;
 use App\Models\Shop;
+use App\Models\Template;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -35,6 +37,37 @@ class EnqueueCampaignSendsTest extends TestCase
         // Idempotent: running again enqueues nobody twice.
         (new EnqueueCampaignSends($campaign, $runAt, 'en_US'))->handle();
         $this->assertSame(3, $shop->scheduledSends()->where('campaign_id', $campaign->id)->count());
+    }
+
+    public function test_it_resolves_variables_onto_each_row(): void
+    {
+        Http::preventStrayRequests();
+
+        $shop = Shop::factory()->create(['name' => 'Demo Store']);
+        $body = 'Hi {{first_name}}, your code is {{code}}';
+        Template::factory()->create([
+            'shop_id' => $shop->id, 'name' => 'winback', 'language' => 'en_US',
+            'category' => 'marketing', 'status' => TemplateStatus::Approved,
+            'body' => $body, 'components' => [['type' => 'BODY', 'text' => $body]],
+        ]);
+        $named = Contact::factory()->subscribed()->create(['shop_id' => $shop->id, 'name' => 'Ali Ahmed']);
+        $nameless = Contact::factory()->subscribed()->create(['shop_id' => $shop->id, 'name' => null]);
+
+        $campaign = Campaign::factory()->create([
+            'shop_id' => $shop->id,
+            'template_name' => 'winback',
+            'template_variables' => [
+                'first_name' => ['source' => 'contact_field', 'field' => 'first_name'],
+                'code' => ['source' => 'fixed', 'value' => 'EID20'],
+            ],
+            'variable_fallback' => 'there',
+        ]);
+
+        (new EnqueueCampaignSends($campaign, now(), 'en_US'))->handle();
+
+        $rows = $shop->scheduledSends()->where('campaign_id', $campaign->id)->get();
+        $this->assertSame(['Ali', 'EID20'], $rows->firstWhere('contact_id', $named->id)->variables);
+        $this->assertSame(['there', 'EID20'], $rows->firstWhere('contact_id', $nameless->id)->variables);
     }
 
     public function test_a_cancelled_campaign_enqueues_nothing(): void

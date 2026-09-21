@@ -47,6 +47,17 @@ class CampaignControllerTest extends TestCase
         ]);
     }
 
+    /** An approved template whose body has two named variables to map. */
+    private function variableTemplate(Shop $shop, string $name = 'with_vars', string $language = 'en_US'): void
+    {
+        $body = 'Hi {{first_name}}, your code is {{code}}';
+        Template::factory()->create([
+            'shop_id' => $shop->id, 'name' => $name, 'language' => $language,
+            'category' => 'marketing', 'status' => TemplateStatus::Approved,
+            'body' => $body, 'components' => [['type' => 'BODY', 'text' => $body]],
+        ]);
+    }
+
     private function subscriber(Shop $shop, array $attributes = []): Contact
     {
         return Contact::factory()->subscribed()->create(array_merge(['shop_id' => $shop->id], $attributes));
@@ -359,24 +370,119 @@ class CampaignControllerTest extends TestCase
             ->assertJsonPath('code', 'campaign_not_draft');
     }
 
-    public function test_send_blocks_a_template_that_needs_variables(): void
+    public function test_send_without_a_mapping_asks_to_fill_the_variables(): void
     {
         $shop = $this->installedShop();
         $this->subscriber($shop);
-        $body = 'Hi {{first_name}}, your code is {{code}}';
-        Template::factory()->create([
-            'shop_id' => $shop->id, 'name' => 'with_vars', 'language' => 'en_US',
-            'category' => 'marketing', 'status' => TemplateStatus::Approved,
-            'body' => $body, 'components' => [['type' => 'BODY', 'text' => $body]],
-        ]);
+        $this->variableTemplate($shop); // body has {{first_name}} and {{code}}
         $campaign = Campaign::factory()->create(['shop_id' => $shop->id, 'template_name' => 'with_vars']);
+
+        // No mapping supplied → both variables are reported as unmapped (item 33c).
+        $this->req('post', "campaigns/{$campaign->id}/send")
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'campaign_variables_unmapped')
+            ->assertJsonPath('message', __('errors.campaign_variables_unmapped', ['vars' => 'first_name, code']));
+
+        $this->assertSame('draft', $campaign->fresh()->status);
+        $this->assertSame(0, ScheduledSend::where('campaign_id', $campaign->id)->count());
+    }
+
+    public function test_send_blocks_a_media_header_template(): void
+    {
+        $shop = $this->installedShop();
+        $this->subscriber($shop);
+        // An image header can't be filled per recipient yet (header-authoring item).
+        $body = 'Your order update.';
+        Template::factory()->create([
+            'shop_id' => $shop->id, 'name' => 'with_image', 'language' => 'en_US',
+            'category' => 'marketing', 'status' => TemplateStatus::Approved,
+            'body' => $body,
+            'components' => [
+                ['type' => 'HEADER', 'format' => 'IMAGE'],
+                ['type' => 'BODY', 'text' => $body],
+            ],
+        ]);
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id, 'template_name' => 'with_image']);
 
         $this->req('post', "campaigns/{$campaign->id}/send")
             ->assertStatus(422)
             ->assertJsonPath('code', 'template_needs_variables');
 
+        $this->assertSame(0, ScheduledSend::where('campaign_id', $campaign->id)->count());
+    }
+
+    public function test_send_maps_variables_per_recipient(): void
+    {
+        Http::preventStrayRequests();
+        $shop = $this->installedShop();
+        $this->variableTemplate($shop); // Hi {{first_name}}, your code is {{code}}
+        $named = $this->subscriber($shop, ['name' => 'Ali Ahmed']);
+        $nameless = $this->subscriber($shop, ['name' => null]);
+
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id]);
+
+        $this->req('post', "campaigns/{$campaign->id}/send", [
+            'template_name' => 'with_vars',
+            'language' => 'en_US',
+            'template_variables' => [
+                'first_name' => ['source' => 'contact_field', 'field' => 'first_name'],
+                'code' => ['source' => 'fixed', 'value' => 'EID20'],
+            ],
+            'fallback' => 'there',
+        ])->assertOk()->assertJsonPath('status', 'sending');
+
+        // Resolved per recipient, in body order [first_name, code].
+        $rows = ScheduledSend::where('campaign_id', $campaign->id)->get();
+        $this->assertSame(['Ali', 'EID20'], $rows->firstWhere('contact_id', $named->id)->variables);
+        $this->assertSame(['there', 'EID20'], $rows->firstWhere('contact_id', $nameless->id)->variables);
+
+        // And the mapping is persisted so the detail page can show it.
+        $fresh = $campaign->fresh();
+        $this->assertSame('first_name', $fresh->template_variables['first_name']['field']);
+        $this->assertSame('there', $fresh->variable_fallback);
+    }
+
+    public function test_send_rejects_a_fixed_value_that_breaks_whatsapp_rules(): void
+    {
+        $shop = $this->installedShop();
+        $this->subscriber($shop);
+        $this->variableTemplate($shop);
+        $campaign = Campaign::factory()->create(['shop_id' => $shop->id]);
+
+        $this->req('post', "campaigns/{$campaign->id}/send", [
+            'template_name' => 'with_vars',
+            'template_variables' => [
+                'first_name' => ['source' => 'contact_field', 'field' => 'first_name'],
+                'code' => ['source' => 'fixed', 'value' => "LINE1\nLINE2"],
+            ],
+        ])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'campaign_fixed_value_invalid')
+            ->assertJsonPath('message', __('errors.campaign_fixed_value_invalid', ['variable' => 'code', 'problems' => 'line breaks']));
+
         $this->assertSame('draft', $campaign->fresh()->status);
         $this->assertSame(0, ScheduledSend::where('campaign_id', $campaign->id)->count());
+    }
+
+    public function test_show_returns_the_saved_mapping(): void
+    {
+        $shop = $this->installedShop();
+        $campaign = Campaign::factory()->create([
+            'shop_id' => $shop->id,
+            'status' => 'sent',
+            'template_name' => 'winback_offer',
+            'template_variables' => [
+                'first_name' => ['source' => 'contact_field', 'field' => 'first_name'],
+                'discount' => ['source' => 'fixed', 'value' => 'EID20'],
+            ],
+            'variable_fallback' => 'there',
+        ]);
+
+        $this->req('get', "campaigns/{$campaign->id}")
+            ->assertOk()
+            ->assertJsonPath('template_variables.first_name.field', 'first_name')
+            ->assertJsonPath('template_variables.discount.value', 'EID20')
+            ->assertJsonPath('variable_fallback', 'there');
     }
 
     public function test_reschedule_moves_pending_rows_without_reenqueue(): void

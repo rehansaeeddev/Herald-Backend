@@ -9,8 +9,8 @@ use App\Jobs\EnqueueCampaignSends;
 use App\Models\Campaign;
 use App\Models\Shop;
 use App\Services\Commerce\CampaignStats;
+use App\Services\Commerce\CampaignVariables;
 use App\Services\Commerce\SegmentMembers;
-use App\Services\WhatsApp\TemplateComponents;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,7 +35,10 @@ class CampaignController extends Controller
     /** Template language when neither the request nor the campaign pins one. */
     private const DEFAULT_LANGUAGE = 'en_US';
 
-    public function __construct(private readonly CampaignStats $stats) {}
+    public function __construct(
+        private readonly CampaignStats $stats,
+        private readonly CampaignVariables $variables,
+    ) {}
 
     /** GET /api/herald/campaigns — the list (no per-row stats; see show). */
     public function index(Request $request): AnonymousResourceCollection
@@ -94,8 +97,16 @@ class CampaignController extends Controller
             return $this->error('campaign_not_draft', 422);
         }
 
+        $request->validate([
+            'template_name' => ['nullable', 'string', 'max:512'],
+            'language' => ['nullable', 'string', 'max:10'],
+            'template_variables' => ['nullable', 'array'],
+            'fallback' => ['nullable', 'string', 'max:'.CampaignVariables::MAX_FIXED_LENGTH],
+        ]);
+
         [$templateName, $language] = $this->resolveTemplate($request, $model);
-        if (($blocked = $this->assertSendable($shop, $templateName, $language, 'sent')) !== null) {
+        [$mapping, $fallback] = $this->resolveVariables($request, $model);
+        if (($blocked = $this->assertSendable($shop, $templateName, $language, $mapping, $fallback)) !== null) {
             return $blocked;
         }
 
@@ -104,6 +115,8 @@ class CampaignController extends Controller
         $model->update([
             'template_name' => $templateName,
             'template_language' => $language,
+            'template_variables' => $mapping !== [] ? $mapping : null,
+            'variable_fallback' => $fallback,
             'status' => 'sending',
             'sent_at' => now(),
         ]);
@@ -135,10 +148,13 @@ class CampaignController extends Controller
             'scheduled_at' => ['required', 'date', 'after:now'],
             'template_name' => ['nullable', 'string', 'max:512'],
             'language' => ['nullable', 'string', 'max:10'],
+            'template_variables' => ['nullable', 'array'],
+            'fallback' => ['nullable', 'string', 'max:'.CampaignVariables::MAX_FIXED_LENGTH],
         ]);
 
         [$templateName, $language] = $this->resolveTemplate($request, $model);
-        if (($blocked = $this->assertSendable($shop, $templateName, $language, 'scheduled')) !== null) {
+        [$mapping, $fallback] = $this->resolveVariables($request, $model);
+        if (($blocked = $this->assertSendable($shop, $templateName, $language, $mapping, $fallback)) !== null) {
             return $blocked;
         }
 
@@ -148,6 +164,8 @@ class CampaignController extends Controller
         $model->update([
             'template_name' => $templateName,
             'template_language' => $language,
+            'template_variables' => $mapping !== [] ? $mapping : null,
+            'variable_fallback' => $fallback,
             'status' => 'scheduled',
             'scheduled_at' => $runAt,
         ]);
@@ -210,11 +228,33 @@ class CampaignController extends Controller
     }
 
     /**
-     * Gate a send/schedule: the template must be approved AND fillable with no
-     * per-recipient params (we can't map campaign variables yet). Returns an error
-     * response to short-circuit on, or null when the template is good to send.
+     * The variable mapping + fallback a send/schedule will use: the request gives
+     * them, otherwise fall back to whatever the campaign already stored. The
+     * fallback is trimmed to null when blank (the resolver then defaults it).
+     *
+     * @return array{0: array<string, mixed>, 1: string|null}
      */
-    private function assertSendable(Shop $shop, string $name, string $language, string $verb): ?JsonResponse
+    private function resolveVariables(Request $request, Campaign $campaign): array
+    {
+        $mapping = (array) ($request->input('template_variables') ?? $campaign->template_variables ?? []);
+
+        $fallback = $request->has('fallback')
+            ? trim((string) $request->input('fallback'))
+            : (string) ($campaign->variable_fallback ?? '');
+
+        return [$mapping, $fallback === '' ? null : $fallback];
+    }
+
+    /**
+     * Gate a send/schedule. The template must be approved; media/dynamic headers
+     * and button params still can't be filled (that's the header-authoring item);
+     * every body variable must be mapped; and no fixed value (or the fallback) may
+     * break WhatsApp's parameter rules. Returns an error to short-circuit on, or
+     * null when the campaign is good to send.
+     *
+     * @param  array<string, mixed>  $mapping
+     */
+    private function assertSendable(Shop $shop, string $name, string $language, array $mapping, ?string $fallback): ?JsonResponse
     {
         $template = $name === ''
             ? null
@@ -224,10 +264,77 @@ class CampaignController extends Controller
             return $this->error('template_not_approved', 422, ['template' => $name]);
         }
 
-        // Every recipient would send with no params — a template that needs a
-        // {{variable}} or a media header would fail at Meta for all of them.
-        if (! TemplateComponents::paramsComplete($template->send_spec, [])) {
+        $spec = $template->send_spec;
+
+        // Media headers / dynamic header text / button params can't be filled by a
+        // campaign yet — that's the header-authoring roadmap item, not this one.
+        if ($this->hasUnfillableParams($spec)) {
             return $this->error('template_needs_variables', 422, ['template' => $name]);
+        }
+
+        // Every body variable needs a rule before we can fan this out.
+        $unmapped = $this->variables->unmappedVars($spec['body_vars'] ?? [], $mapping);
+        if ($unmapped !== []) {
+            return $this->error('campaign_variables_unmapped', 422, ['vars' => implode(', ', $unmapped)]);
+        }
+
+        // A bad fixed value (or fallback) is identical for everyone → it would fail
+        // the whole campaign at Meta. Reject it here, naming what to remove.
+        if (($bad = $this->firstFixedValueError($mapping, $fallback)) !== null) {
+            return $this->error('campaign_fixed_value_invalid', 422, $bad);
+        }
+
+        return null;
+    }
+
+    /**
+     * True when the template has a param a campaign can't fill: a media header, a
+     * {{variable}} in the header text, or a button that needs a parameter.
+     *
+     * @param  array<string, mixed>  $spec
+     */
+    private function hasUnfillableParams(array $spec): bool
+    {
+        if (in_array($spec['header_format'] ?? 'NONE', ['IMAGE', 'VIDEO', 'DOCUMENT'], true)) {
+            return true;
+        }
+
+        if (! empty($spec['header_has_var'])) {
+            return true;
+        }
+
+        foreach ($spec['buttons'] ?? [] as $button) {
+            if (! empty($button['needs_param'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The first fixed value (or the fallback) that breaks WhatsApp's parameter
+     * rules, as {variable, problems} for the error message, or null when clean.
+     *
+     * @param  array<string, mixed>  $mapping
+     * @return array{variable: string, problems: string}|null
+     */
+    private function firstFixedValueError(array $mapping, ?string $fallback): ?array
+    {
+        foreach ($mapping as $var => $entry) {
+            if (is_array($entry) && ($entry['source'] ?? null) === 'fixed') {
+                $problems = $this->variables->fixedValueProblems((string) ($entry['value'] ?? ''));
+                if ($problems !== []) {
+                    return ['variable' => (string) $var, 'problems' => implode(', ', $problems)];
+                }
+            }
+        }
+
+        if ($fallback !== null && $fallback !== '') {
+            $problems = $this->variables->fixedValueProblems($fallback);
+            if ($problems !== []) {
+                return ['variable' => 'fallback', 'problems' => implode(', ', $problems)];
+            }
         }
 
         return null;

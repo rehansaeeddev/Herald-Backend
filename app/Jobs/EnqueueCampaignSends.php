@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Campaign;
 use App\Models\ScheduledSend;
+use App\Services\Commerce\CampaignVariables;
 use App\Services\Commerce\SegmentMembers;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -57,9 +58,19 @@ class EnqueueCampaignSends implements ShouldQueue
         $runAt = $this->runAt->toDateTimeString();
         $expiresAt = $this->runAt->copy()->addHours((int) config('whatsapp.send_ttl_hours', 24))->toDateTimeString();
 
+        // The template's body variables, in the order Meta expects (send_spec). We
+        // resolve the campaign's mapping into each row's positional `variables` so
+        // the send worker stays unchanged. No template row (or no vars) → [].
+        $template = $shop->templates()
+            ->where('name', $campaign->template_name)
+            ->where('language', $this->language)
+            ->first();
+        $bodyVars = $template?->send_spec['body_vars'] ?? [];
+        $variables = app(CampaignVariables::class);
+
         app(SegmentMembers::class)->query($shop, $segment)
             ->select(['id', 'wa_id', 'name', 'phone'])
-            ->chunkById(self::CHUNK, function ($contacts) use ($shop, $campaign, $runAt, $expiresAt): bool {
+            ->chunkById(self::CHUNK, function ($contacts) use ($shop, $campaign, $runAt, $expiresAt, $bodyVars, $variables): bool {
                 // Stop mid-fan-out if the campaign was cancelled since we started.
                 if (Campaign::whereKey($campaign->id)->value('status') === 'cancelled') {
                     return false;
@@ -79,7 +90,7 @@ class EnqueueCampaignSends implements ShouldQueue
                         'phone' => $contact->phone,
                         'template_name' => $campaign->template_name,
                         'language' => $this->language,
-                        'variables' => json_encode([]),
+                        'variables' => json_encode($variables->resolve($shop, $campaign, $contact, $bodyVars)),
                         'run_at' => $runAt,
                         'expires_at' => $expiresAt,
                         'status' => 'pending',
