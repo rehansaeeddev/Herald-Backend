@@ -18,6 +18,11 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
         then: function () {
+            // AI service: session-token'd like /api/herald/*, its own group.
+            Route::middleware(['api', 'shopify.session'])
+                ->prefix('api/ai')
+                ->group(base_path('routes/ai.php'));
+
             // Shopify webhooks: stateless, verified by HMAC.
             Route::middleware(['api', 'shopify.webhook'])
                 ->prefix('webhooks')
