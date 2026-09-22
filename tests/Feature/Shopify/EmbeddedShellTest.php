@@ -110,12 +110,16 @@ class EmbeddedShellTest extends TestCase
             );
     }
 
-    public function test_unknown_or_missing_shop_cannot_frame_the_app(): void
+    public function test_without_a_valid_shop_only_shopify_may_still_frame_the_app(): void
     {
+        // Deep-link loads and hard refreshes arrive without ?shop=, and a bad
+        // value must not scope framing to itself. Both fall back to any Shopify
+        // store + admin — never an arbitrary site (so evil.com still can't frame
+        // it), and never 'none' (which refused legitimate Shopify framing).
         foreach (['/app', '/app?shop=evil.example.com', '/app?shop=https://evil.com/x.myshopify.com', '/app?shop[]=a'] as $uri) {
             $this->get($uri)
                 ->assertOk()
-                ->assertHeader('Content-Security-Policy', "frame-ancestors 'none';");
+                ->assertHeader('Content-Security-Policy', 'frame-ancestors https://*.myshopify.com https://admin.shopify.com;');
         }
     }
 
