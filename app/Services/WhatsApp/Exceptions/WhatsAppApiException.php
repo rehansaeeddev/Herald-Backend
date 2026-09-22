@@ -29,6 +29,16 @@ class WhatsAppApiException extends RuntimeException
         return $this->metaCode === 131047;
     }
 
+    /**
+     * The number's two-step verification PIN didn't match (Meta code 133005).
+     * Not transient — retrying with the same wrong PIN can get the number
+     * temporarily locked, so callers must stop and ask for the right PIN.
+     */
+    public function isPinMismatch(): bool
+    {
+        return $this->metaCode === 133005;
+    }
+
     /** Meta is throttling us — back off and retry later. */
     public function isRateLimited(): bool
     {

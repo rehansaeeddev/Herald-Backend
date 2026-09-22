@@ -246,12 +246,63 @@ final class Connector
 
             $connection->update(['status' => 'connected', 'status_reason' => null]);
             $this->logEvent($connection->shop, 'success', 'WhatsApp connected.');
+        } catch (WhatsAppReauthRequired $e) {
+            // An invalid/expired token during onboarding is a reauth, not a
+            // registration failure.
+            $this->markReauthRequired($connection, __('errors.reauth_required'));
         } catch (WhatsAppApiException $e) {
-            $connection->update(['status' => 'pending', 'status_reason' => $e->getMessage()]);
-            $this->logEvent($connection->shop, 'attention', 'WhatsApp onboarding did not finish: '.$e->getMessage());
+            $this->markOnboardingFailed($connection, $e);
         }
 
         return $connection->refresh();
+    }
+
+    /**
+     * Retry the /register step with a merchant-supplied two-step PIN — used to
+     * recover a pin_incorrect connection whose number already had a PIN we don't
+     * hold. On success the PIN is stored (encrypted) for this number. The PIN is
+     * never logged or returned. There is no auto-retry: #133005 is not transient,
+     * and repeated wrong-PIN attempts can get the number temporarily locked.
+     */
+    public function registerWithPin(WhatsappConnection $connection, string $pin): WhatsappConnection
+    {
+        if (blank($connection->access_token) || blank($connection->phone_number_id)) {
+            throw new WhatsAppNotConnected('There is no pending number to set up.');
+        }
+
+        try {
+            $this->registerPhone(
+                (string) $connection->phone_number_id,
+                $pin,
+                (string) $connection->access_token,
+            );
+
+            $connection->update([
+                'status' => 'connected',
+                'status_reason' => null,
+                'registration_pin' => $pin,
+                'registration_pin_number_id' => $connection->phone_number_id,
+            ]);
+            $this->logEvent($connection->shop, 'success', 'WhatsApp connected.');
+        } catch (WhatsAppApiException $e) {
+            $this->markOnboardingFailed($connection, $e);
+        }
+
+        return $connection->refresh();
+    }
+
+    /**
+     * Record an onboarding failure as a merchant-facing code (never raw Meta
+     * text). A PIN mismatch (#133005) is its own recoverable state; anything
+     * else is a generic registration failure.
+     */
+    private function markOnboardingFailed(WhatsappConnection $connection, WhatsAppApiException $e): void
+    {
+        $code = $e->isPinMismatch() ? 'connection.pin_incorrect' : 'connection.registration_failed';
+        $status = $e->isPinMismatch() ? 'pin_incorrect' : 'pending';
+
+        $connection->update(['status' => $status, 'status_reason' => $code]);
+        $this->logEvent($connection->shop, 'attention', 'WhatsApp setup did not finish: '.__("errors.{$code}"));
     }
 
     private function ensureNumberFree(Shop $shop, ?string $phoneNumberId): void
