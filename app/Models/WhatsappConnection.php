@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Lang;
 
 /**
  * One WhatsApp Cloud API connection per shop.
@@ -40,16 +41,20 @@ class WhatsappConnection extends Model
         'send_expiry_hours',
         'status_reason',
         'registration_pin',
+        'registration_pin_number_id',
         'test_numbers',
     ];
 
     protected $hidden = [
         'access_token',
         'registration_pin',
+        // Internal bookkeeping (which number the PIN was minted for); never
+        // needed by the client.
+        'registration_pin_number_id',
     ];
 
-    /** Expose whether a token exists, never the token itself. */
-    protected $appends = ['has_token'];
+    /** Expose whether a token exists (never the token) and a ready-to-show reason. */
+    protected $appends = ['has_token', 'status_message'];
 
     protected function casts(): array
     {
@@ -70,6 +75,26 @@ class WhatsappConnection extends Model
     protected function hasToken(): Attribute
     {
         return Attribute::make(get: fn (): bool => filled($this->access_token));
+    }
+
+    /**
+     * The merchant-facing reason for the current status. status_reason holds an
+     * errors.php code (e.g. "connection.pin_incorrect"); resolve it to the plain
+     * message so the client never sees a raw Meta error. Text that isn't a known
+     * code (a hand-written reason) passes through unchanged.
+     */
+    protected function statusMessage(): Attribute
+    {
+        return Attribute::make(get: function (): ?string {
+            $reason = $this->status_reason;
+            if (blank($reason)) {
+                return null;
+            }
+
+            $key = "errors.{$reason}";
+
+            return Lang::has($key) ? __($key) : $reason;
+        });
     }
 
     public function shop(): BelongsTo

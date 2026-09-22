@@ -30,6 +30,12 @@ return [
     'reauth_required' => 'WhatsApp needs you to sign in again. Open the Connection page and reconnect — queued messages are on hold, not lost.',
     'not_connected' => 'WhatsApp is not connected yet. Open the Connection page and connect your WhatsApp Business number.',
     'number_taken' => 'That number is already connected to another store. Disconnect it there first, or connect a different number.',
+
+    // Connection — onboarding outcomes shown on the Connection page.
+    'connection' => [
+        'pin_incorrect' => "This number has a two-step verification PIN, and the one we tried didn't match. Enter the PIN set for this number in WhatsApp Manager and try again, or turn two-step verification off there first.",
+        'registration_failed' => "We couldn't finish setting up this number with WhatsApp. Please try again — if it keeps happening, contact support.",
+    ],
     'send_failed' => "The message couldn't be sent. Please try again.",
     'window_closed' => "This customer hasn't replied in the last 24 hours. WhatsApp only allows an approved template now, so pick a template instead of typing a message.",
     'invalid_media' => "That media file can't be sent.",

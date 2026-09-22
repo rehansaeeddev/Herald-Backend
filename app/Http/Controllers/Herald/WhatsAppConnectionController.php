@@ -186,6 +186,27 @@ class WhatsAppConnectionController extends Controller
         return $this->attempt(fn () => $this->connector->retryOnboarding($connection));
     }
 
+    /**
+     * Retry registration with the two-step PIN the merchant set on the number in
+     * WhatsApp Manager. Recovers a pin_incorrect connection. The PIN is validated
+     * to exactly 6 digits and never logged or echoed back.
+     */
+    public function registerPin(Request $request): JsonResponse
+    {
+        $data = $request->validate(
+            ['pin' => ['required', 'string', 'regex:/^\d{6}$/']],
+            ['pin.regex' => 'Enter the 6-digit PIN.', 'pin.required' => 'Enter the 6-digit PIN.'],
+        );
+
+        $connection = $this->shop($request)->whatsappConnection;
+
+        if ($connection === null) {
+            return response()->json(['message' => 'There is no WhatsApp connection to set up.'], 404);
+        }
+
+        return $this->attempt(fn () => $this->connector->registerWithPin($connection, $data['pin']));
+    }
+
     public function disconnect(Request $request): JsonResponse
     {
         $this->connector->disconnect($this->shop($request));

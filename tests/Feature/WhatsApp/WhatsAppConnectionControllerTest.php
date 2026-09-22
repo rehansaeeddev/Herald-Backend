@@ -107,6 +107,44 @@ class WhatsAppConnectionControllerTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_pin_retry_connects_with_the_correct_pin_and_never_echoes_it(): void
+    {
+        $shop = $this->installedShop();
+        WhatsappConnection::factory()->create([
+            'shop_id' => $shop->id,
+            'status' => 'pin_incorrect',
+            'status_reason' => 'connection.pin_incorrect',
+            'connected_via' => 'embedded_signup',
+            'phone_number_id' => '12345',
+            'waba_id' => '67890',
+            'access_token' => 'T',
+        ]);
+        Http::fake(['https://graph.facebook.com/v26.0/*/register' => Http::response(['success' => true])]);
+
+        $response = $this->withToken($this->sessionToken())
+            ->postJson('/api/herald/whatsapp/connect/pin', ['pin' => '135790'])
+            ->assertOk()
+            ->assertJsonPath('connection.status', 'connected');
+
+        // The PIN must never be returned to the client.
+        $this->assertStringNotContainsString('135790', $response->getContent());
+    }
+
+    public function test_pin_retry_rejects_a_non_six_digit_pin(): void
+    {
+        $shop = $this->installedShop();
+        WhatsappConnection::factory()->create([
+            'shop_id' => $shop->id, 'status' => 'pin_incorrect',
+            'phone_number_id' => '12345', 'access_token' => 'T',
+        ]);
+
+        foreach (['123', '1234567', '12ab56', ''] as $bad) {
+            $this->withToken($this->sessionToken())
+                ->postJson('/api/herald/whatsapp/connect/pin', ['pin' => $bad])
+                ->assertStatus(422);
+        }
+    }
+
     public function test_disconnect_releases_the_number(): void
     {
         $shop = $this->installedShop();

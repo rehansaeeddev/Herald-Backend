@@ -13,9 +13,9 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 | 2. WhatsApp core & inbox | 11 | 11 | ✅ Done |
 | 3. Carts, orders, automations, campaigns | 10 | 10 | ✅ Done |
 | 4. React frontend on Laravel | 6 | 4 | 🟡 In progress |
-| 5. AI | 3 | 0 | ⬜ |
+| 5. AI | 3 | 1 | 🟡 In progress |
 | 6. Switch over & launch | 8 | 2 | 🟡 In progress |
-| **Total** | **52** | **41** | **0 in progress · 11 to do** |
+| **Total** | **52** | **42** | **0 in progress · 10 to do** |
 
 ---
 
@@ -111,7 +111,8 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 
 ## Phase 5 — AI ⬜
 
-- [ ] **41.** AI service at `/api/ai/*`, using Groq for now and a self-hosted model later
+- [x] **41.** AI service at `/api/ai/*`, using Groq for now and a self-hosted model later
+  - **DONE — foundation.** `config/ai.php` fronts any OpenAI-compatible `/chat/completions` endpoint, so the provider is a **config swap, not a code change** (Groq's free tier now → self-hosted vLLM later, when volume justifies GPUs). `App\Services\Ai\ChatClient` is the single request/error-mapping path (mirrors `InteractsWithGraphApi`): the API key is read there only, sent as a bearer token, and **never logged, echoed, or put in an exception**. Errors degrade — `AiUnavailable` (not configured / unreachable / 429 / 5xx) so a feature can fall back rather than 500; `AiException` for an unexpected 4xx. `ChatResult` DTO parses text/model/usage. `GET /api/ai/status` (session-token'd like `/api/herald/*`) reports `{enabled, model}` for showing/hiding AI affordances — never the key. Tests fake the provider (request shape, error mapping, key-never-leaks). Live send needs a Groq key in `.env` (`AI_API_KEY`) — added empty; keys also in `.env.example`.
 - [ ] **42.** Chatbot settings, suggested replies in the Inbox, and handing chats to a person when the bot can't answer
 - [ ] **43.** Turn the AI Chatbot page back on
 
