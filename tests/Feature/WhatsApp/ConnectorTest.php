@@ -125,6 +125,54 @@ class ConnectorTest extends TestCase
         $this->assertNull($retried->status_reason);
     }
 
+    public function test_reconnecting_the_same_number_reuses_the_pin(): void
+    {
+        Http::fake([
+            self::OAUTH => Http::response(['access_token' => 'T']),
+            self::DEBUG => $this->okDebug(now()->addDays(50)->timestamp),
+            self::SUBSCRIBE => Http::response(['success' => true]),
+            self::REGISTER => Http::response(['success' => true]),
+        ]);
+
+        $shop = Shop::factory()->create();
+
+        $first = $this->connector()->connectViaEmbeddedSignup($shop, 'CODE', 'PHONE_1', 'WABA_1');
+        $pin = $first->registration_pin;
+        $this->assertNotNull($pin);
+
+        // Disconnect keeps the PIN (Meta still holds it on the number).
+        $this->connector()->disconnect($shop->fresh());
+        $this->assertNotNull($first->fresh()->registration_pin);
+
+        $second = $this->connector()->connectViaEmbeddedSignup($shop->fresh(), 'CODE2', 'PHONE_1', 'WABA_1');
+
+        $this->assertSame('connected', $second->status);
+        $this->assertSame($pin, $second->registration_pin, 'same number must reuse the PIN Meta already has');
+    }
+
+    public function test_reconnecting_a_different_number_generates_a_new_pin(): void
+    {
+        Http::fake([
+            self::OAUTH => Http::response(['access_token' => 'T']),
+            self::DEBUG => $this->okDebug(now()->addDays(50)->timestamp),
+            self::SUBSCRIBE => Http::response(['success' => true]),
+            self::REGISTER => Http::response(['success' => true]),
+        ]);
+
+        $shop = Shop::factory()->create();
+
+        $first = $this->connector()->connectViaEmbeddedSignup($shop, 'CODE', 'PHONE_1', 'WABA_1');
+        $pin = $first->registration_pin;
+
+        $this->connector()->disconnect($shop->fresh());
+
+        $second = $this->connector()->connectViaEmbeddedSignup($shop->fresh(), 'CODE2', 'PHONE_2', 'WABA_1');
+
+        $this->assertSame('connected', $second->status);
+        $this->assertNotSame($pin, $second->registration_pin, 'a different number must start with a fresh PIN');
+        $this->assertSame('PHONE_2', $second->registration_pin_number_id);
+    }
+
     public function test_connecting_a_number_held_by_another_shop_throws_taken(): void
     {
         $other = Shop::factory()->create();

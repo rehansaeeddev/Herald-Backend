@@ -40,12 +40,16 @@ class WhatsappConnection extends Model
         'send_expiry_hours',
         'status_reason',
         'registration_pin',
+        'registration_pin_number_id',
         'test_numbers',
     ];
 
     protected $hidden = [
         'access_token',
         'registration_pin',
+        // Internal bookkeeping (which number the PIN was minted for); never
+        // needed by the client.
+        'registration_pin_number_id',
     ];
 
     /** Expose whether a token exists, never the token itself. */
