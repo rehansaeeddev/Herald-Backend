@@ -51,6 +51,17 @@ return [
     // Hard ceiling for a media download (bytes). Meta's own max is 100 MB.
     'max_media_bytes' => (int) env('WHATSAPP_MAX_MEDIA_BYTES', 100 * 1024 * 1024),
 
+    // Where inbound media is cached/archived (a config/filesystems.php disk name).
+    // Local is fine for dev; PRODUCTION MUST set WHATSAPP_MEDIA_DISK=s3 (with the
+    // AWS_* vars) — the app server's local disk does not survive a redeploy, and
+    // item 53 archives media on receipt precisely so it isn't lost.
+    'media_disk' => env('WHATSAPP_MEDIA_DISK', 'local'),
+
+    // How long archived media is kept before the retention sweep deletes it
+    // (item 53's whatsapp:prune-media) and marks those messages unavailable.
+    // Bounds per-shop storage; Meta itself only keeps media ~30 days.
+    'media_retention_days' => (int) env('WHATSAPP_MEDIA_RETENTION_DAYS', 90),
+
     // Scheduled-send queue worker (item 34).
     // A send's shelf life: enqueued run_at + this many hours (past it → cancelled).
     'send_ttl_hours' => (int) env('WHATSAPP_SEND_TTL_HOURS', 24),

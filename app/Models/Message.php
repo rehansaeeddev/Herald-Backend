@@ -23,6 +23,7 @@ class Message extends Model
         'media_id',
         'media_type',
         'media_mime',
+        'media_status',
         'status',
         'error_reason',
         'sent_by_user_id',

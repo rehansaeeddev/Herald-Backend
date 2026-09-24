@@ -16,17 +16,16 @@ use Illuminate\Support\Facades\Storage;
  */
 class MediaStore
 {
-    /**
-     * The disk media is cached on. Local for dev; production should point this at
-     * s3 — the app server's local disk doesn't survive a redeploy (item 53).
-     */
-    private const DISK = 'local';
-
     private const ROOT = 'whatsapp-media';
 
+    /**
+     * The disk media is cached on — `whatsapp.media_disk`. Local for dev;
+     * production sets WHATSAPP_MEDIA_DISK=s3 (the app server's local disk does
+     * not survive a redeploy).
+     */
     public function disk(): Filesystem
     {
-        return Storage::disk(self::DISK);
+        return Storage::disk((string) config('whatsapp.media_disk', 'local'));
     }
 
     /** The directory holding every cached media file for one shop. */

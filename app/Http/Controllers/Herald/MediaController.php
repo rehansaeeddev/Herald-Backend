@@ -27,7 +27,12 @@ class MediaController extends Controller
         $shop = $this->shop($request);
 
         // Only serve media referenced by one of this shop's own messages.
-        abort_unless($shop->messages()->where('media_id', $mediaId)->exists(), 404);
+        $message = $shop->messages()->where('media_id', $mediaId)->first();
+        abort_unless($message !== null, 404);
+
+        // Archived-and-since-pruned, or it never downloaded — don't re-fetch a
+        // file we deliberately dropped; tell the inbox it's gone (item 53).
+        abort_if($message->media_status === 'unavailable', 410, __('errors.media_unavailable'));
 
         $connection = $shop->loadMissing('whatsappConnection')->whatsappConnection;
         abort_if($connection === null || $connection->status !== 'connected', 409, 'WhatsApp is not connected.');

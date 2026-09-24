@@ -29,6 +29,9 @@ class MessageResource extends JsonResource
             'media_id' => $this->media_id,
             'media_type' => $this->media_type,
             'media_mime' => $this->media_mime,
+            // null | pending | stored | unavailable (item 53) — lets the inbox
+            // show "no longer available" honestly instead of a dead attachment.
+            'media_status' => $this->media_status,
             'status' => $this->status,
             'error_reason' => $this->error_reason,
             'wa_message_id' => $this->wa_message_id,

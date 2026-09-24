@@ -22,6 +22,10 @@ Schedule::command('contacts:prune-imports')->daily();
 // Delete Shopify webhook rejection records after 48h (dashboard health signal).
 Schedule::command('webhooks:prune-rejections')->daily();
 
+// Delete archived WhatsApp media past its retention window (item 53), bounding
+// per-shop storage. Marks those messages unavailable so the inbox stays honest.
+Schedule::command('whatsapp:prune-media')->daily();
+
 // Drain the automation/campaign send queue every minute (item 34). withoutOverlapping(10)
 // caps the run lock at 10 min so a crashed run can't block the queue for the default
 // 24h; onOneServer keeps a single scheduler firing it across replicas.
