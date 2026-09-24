@@ -4,16 +4,29 @@ namespace App\Http\Controllers\Webhooks;
 
 use App\Http\Controllers\Controller;
 use App\Models\Shop;
+use App\Services\WhatsApp\MediaStore;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /** App lifecycle webhooks (signature already checked by shopify.webhook). */
 class AppWebhookController extends Controller
 {
+    public function __construct(private readonly MediaStore $media) {}
+
     /** app/uninstalled — the access token is already revoked on Shopify's side. */
     public function uninstalled(Request $request): Response
     {
-        $this->shop($request)?->markUninstalled();
+        $shop = $this->shop($request);
+
+        if ($shop !== null) {
+            $shop->markUninstalled();
+
+            // Uninstall revokes our access, so drop the customer's cached media
+            // (the heaviest PII we hold) promptly rather than waiting for the
+            // shop/redact that follows ~48h later. The DB rows stay until then;
+            // a reinstall re-fetches media lazily from Meta while it's retained.
+            $this->media->forgetShop($shop->id);
+        }
 
         return response()->noContent(200);
     }

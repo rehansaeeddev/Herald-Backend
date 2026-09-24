@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Webhooks;
 
 use App\Http\Controllers\Controller;
+use App\Models\Contact;
 use App\Models\Shop;
 use App\Services\Compliance\CustomerRedactor;
+use App\Services\WhatsApp\MediaStore;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
@@ -18,7 +21,10 @@ use Illuminate\Support\Facades\Storage;
  */
 class ComplianceWebhookController extends Controller
 {
-    public function __construct(private readonly CustomerRedactor $redactor) {}
+    public function __construct(
+        private readonly CustomerRedactor $redactor,
+        private readonly MediaStore $media,
+    ) {}
 
     /**
      * customers/data_request — the customer asked the merchant for their data.
@@ -62,6 +68,12 @@ class ComplianceWebhookController extends Controller
         $contacts = $shop ? $this->redactor->matchContacts($shop, $payload) : collect();
         $checkouts = $shop ? $this->redactor->matchCheckouts($shop, $payload) : collect();
         $orders = $shop ? $this->redactor->matchOrders($shop, $payload) : collect();
+
+        // Erase each contact's cached WhatsApp media from disk BEFORE the rows
+        // cascade away — once the messages are gone we've lost the media ids.
+        if ($shop !== null) {
+            $this->forgetContactMedia($shop, $contacts);
+        }
 
         // Deleting a contact cascades its conversations, messages and any pending
         // scheduled_sends (contact_id FK). Checkouts and orders are deleted too.
@@ -116,6 +128,9 @@ class ComplianceWebhookController extends Controller
                 ->pluck('file_path')
                 ->each(fn ($path) => Storage::delete($path));
 
+            // Sweep every cached WhatsApp media file for the shop in one call.
+            $this->media->forgetShop($shop->id);
+
             $shop->delete();
         }
 
@@ -125,6 +140,34 @@ class ComplianceWebhookController extends Controller
         ]);
 
         return response()->noContent(200);
+    }
+
+    /**
+     * Delete the cached media files for the given contacts' inbound messages.
+     * Call before the contacts are deleted, while their message rows still exist.
+     *
+     * @param  Collection<int, Contact>  $contacts
+     */
+    private function forgetContactMedia(Shop $shop, Collection $contacts): void
+    {
+        if ($contacts->isEmpty()) {
+            return;
+        }
+
+        $conversationIds = $shop->conversations()
+            ->whereIn('contact_id', $contacts->pluck('id'))
+            ->pluck('id');
+
+        if ($conversationIds->isEmpty()) {
+            return;
+        }
+
+        $shop->messages()
+            ->whereIn('conversation_id', $conversationIds)
+            ->whereNotNull('media_id')
+            ->pluck('media_id')
+            ->unique()
+            ->each(fn (string $mediaId) => $this->media->forget($shop->id, $mediaId));
     }
 
     private function shop(Request $request): ?Shop

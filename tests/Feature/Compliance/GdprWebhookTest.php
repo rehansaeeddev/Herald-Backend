@@ -6,7 +6,9 @@ use App\Models\Checkout;
 use App\Models\Contact;
 use App\Models\Order;
 use App\Models\Shop;
+use App\Services\WhatsApp\MediaStore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\Concerns\InteractsWithShopify;
 use Tests\TestCase;
 
@@ -35,6 +37,78 @@ class GdprWebhookTest extends TestCase
         ]);
 
         return $contact;
+    }
+
+    /** Attach an inbound media message to a contact and cache its file on disk. */
+    private function cacheMediaFor(Shop $shop, Contact $contact, string $mediaId): MediaStore
+    {
+        $conversation = $shop->conversations()->firstOrCreate(
+            ['contact_id' => $contact->id],
+            ['last_message_at' => now()],
+        );
+        $shop->messages()->create([
+            'conversation_id' => $conversation->id, 'wa_message_id' => 'wamid.'.uniqid(),
+            'direction' => 'inbound', 'type' => 'image', 'media_id' => $mediaId, 'media_mime' => 'image/jpeg',
+            'status' => 'received', 'sent_at' => now(),
+        ]);
+
+        $store = app(MediaStore::class);
+        $store->write($shop->id, $mediaId, 'the-image-bytes', 'image/jpeg');
+
+        return $store;
+    }
+
+    public function test_customers_redact_erases_the_contacts_cached_media_from_disk(): void
+    {
+        Storage::fake('local');
+        $shop = $this->installedShop();
+        $contact = $this->contactWithHistory($shop);
+        $store = $this->cacheMediaFor($shop, $contact, 'MEDIA_1');
+
+        $path = $store->path($shop->id, 'MEDIA_1');
+        Storage::disk('local')->assertExists($path);
+
+        $this->postWebhook('/webhooks/customers/redact', ['customer' => ['id' => 191167]])->assertStatus(200);
+
+        // Not just the rows — the actual files are gone.
+        $this->assertModelMissing($contact);
+        Storage::disk('local')->assertMissing($path);
+        Storage::disk('local')->assertMissing($path.'.mime');
+    }
+
+    public function test_customers_redact_leaves_another_contacts_media_on_disk(): void
+    {
+        Storage::fake('local');
+        $shop = $this->installedShop();
+        $target = $this->contactWithHistory($shop);
+        $store = $this->cacheMediaFor($shop, $target, 'MEDIA_TARGET');
+
+        $other = $this->contactWithHistory($shop, ['wa_id' => '923008888888', 'email' => 'jane@example.com', 'shopify_customer_id' => 'gid://shopify/Customer/222222']);
+        $this->cacheMediaFor($shop, $other, 'MEDIA_OTHER');
+
+        $this->postWebhook('/webhooks/customers/redact', ['customer' => ['id' => 191167]])->assertStatus(200);
+
+        Storage::disk('local')->assertMissing($store->path($shop->id, 'MEDIA_TARGET'));
+        Storage::disk('local')->assertExists($store->path($shop->id, 'MEDIA_OTHER'));
+    }
+
+    public function test_shop_redact_sweeps_the_shops_media_directory(): void
+    {
+        Storage::fake('local');
+        $shop = $this->installedShop();
+        $contact = $this->contactWithHistory($shop);
+        $store = $this->cacheMediaFor($shop, $contact, 'MEDIA_1');
+        $this->cacheMediaFor($shop, $contact, 'MEDIA_2');
+
+        // Another shop's media in its own directory must survive.
+        $otherShop = Shop::factory()->create();
+        $store->write($otherShop->id, 'FOREIGN', 'x', 'image/jpeg');
+
+        $this->postWebhook('/webhooks/shop/redact', ['shop_domain' => $this->shopDomain])->assertStatus(200);
+
+        Storage::disk('local')->assertMissing($store->path($shop->id, 'MEDIA_1'));
+        Storage::disk('local')->assertMissing($store->path($shop->id, 'MEDIA_2'));
+        Storage::disk('local')->assertExists($store->path($otherShop->id, 'FOREIGN'));
     }
 
     public function test_redact_by_shopify_customer_id_deletes_the_contact_and_cascades(): void

@@ -6,8 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Shop;
 use App\Services\WhatsApp\Exceptions\WhatsAppApiException;
 use App\Services\WhatsApp\MediaProxy;
+use App\Services\WhatsApp\MediaStore;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -17,7 +17,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class MediaController extends Controller
 {
-    public function __construct(private readonly MediaProxy $media) {}
+    public function __construct(
+        private readonly MediaProxy $media,
+        private readonly MediaStore $store,
+    ) {}
 
     public function show(Request $request, string $mediaId): StreamedResponse
     {
@@ -35,7 +38,7 @@ class MediaController extends Controller
             abort(502, 'Could not fetch the media.');
         }
 
-        return Storage::disk('local')->response($path, null, [
+        return $this->store->disk()->response($path, null, [
             'Content-Type' => $mime,
             // Media ids are immutable; let the browser cache within the session.
             'Cache-Control' => 'private, max-age=3600',
