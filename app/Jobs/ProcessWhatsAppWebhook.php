@@ -140,7 +140,7 @@ class ProcessWhatsAppWebhook implements ShouldQueue
 
         [$type, $body, $mediaId, $mediaMime] = $this->parseContent($message);
 
-        $shop->messages()->create([
+        $stored = $shop->messages()->create([
             'conversation_id' => $conversation->id,
             'wa_message_id' => $wamid,
             'direction' => 'inbound',
@@ -149,9 +149,17 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             'media_id' => $mediaId,
             'media_type' => $mediaId !== null ? $type : null,
             'media_mime' => $mediaMime,
+            // Media is archived from Meta before it ages out (item 53).
+            'media_status' => $mediaId !== null ? 'pending' : null,
             'status' => 'received',
             'sent_at' => $sentAt,
         ]);
+
+        // Download and cache the media now rather than hoping a merchant opens it
+        // within Meta's ~30-day retention (queued, retried, capped).
+        if ($mediaId !== null) {
+            ArchiveWhatsAppMedia::dispatch($stored->id);
+        }
 
         $conversation->forceFill([
             'status' => 'open',

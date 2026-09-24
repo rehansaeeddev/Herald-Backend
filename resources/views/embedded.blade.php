@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="shopify-api-key" content="{{ $apiKey }}">
     {{-- Which frontend + backend pair is live (two repos). --}}
     <meta name="herald-frontend" content="{{ $frontendSha }}">

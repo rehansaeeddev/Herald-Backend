@@ -44,4 +44,16 @@ class WhatsAppApiException extends RuntimeException
     {
         return in_array($this->metaCode, [130429, 131056, 80007], true);
     }
+
+    /**
+     * The template can't be sent as-is — it doesn't exist / isn't approved at
+     * Meta (132000/132001), a param or format mismatch (132005/132007/132012),
+     * or it's paused/disabled (132015/132016). Notably 132001 is what we get if
+     * a template is marked approved in our DB but never approved at Meta, so the
+     * caller can surface an honest "not approved" instead of a generic failure.
+     */
+    public function isTemplateProblem(): bool
+    {
+        return in_array($this->metaCode, [132000, 132001, 132005, 132007, 132012, 132015, 132016], true);
+    }
 }

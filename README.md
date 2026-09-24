@@ -203,3 +203,13 @@ page, never a full scan) and cursor pagination with a hard per-page cap (a searc
 can never return "everything"). That's fine at current scale. If a merchant with
 ~100k contacts reports slow search, that's the signal to add a proper full-text
 index (e.g. MySQL `FULLTEXT`) rather than widening the `LIKE`.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+- **`vendor/bin/pint --test`** — code style (fails on any unformatted file).
+- **`php artisan test`** — the full PHPUnit suite on an in-memory SQLite DB.
+
+It uses no secrets and makes no calls to Meta or Shopify — the suite fakes all
+outbound HTTP. Keep it green before merging.

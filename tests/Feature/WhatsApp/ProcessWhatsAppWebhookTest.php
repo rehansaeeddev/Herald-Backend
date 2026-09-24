@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\WhatsApp;
 
+use App\Jobs\ArchiveWhatsAppMedia;
 use App\Jobs\ProcessWhatsAppWebhook;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -9,6 +10,7 @@ use App\Models\Shop;
 use App\Models\WhatsappConnection;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class ProcessWhatsAppWebhookTest extends TestCase
@@ -95,8 +97,9 @@ class ProcessWhatsAppWebhookTest extends TestCase
         $this->assertEqualsWithDelta($ts->copy()->addDay()->timestamp, $conversation->window_expires_at->timestamp, 2);
     }
 
-    public function test_media_message_stores_media_fields(): void
+    public function test_media_message_stores_media_fields_and_queues_the_archive(): void
     {
+        Queue::fake();
         $shop = $this->connectedShop();
 
         $this->process($this->inbound('PN', [
@@ -110,6 +113,23 @@ class ProcessWhatsAppWebhookTest extends TestCase
         $this->assertSame('image/jpeg', $message->media_mime);
         $this->assertSame('image', $message->media_type);
         $this->assertSame('a pic', $message->body);
+        // Archived from Meta before it ages out, not on first view (item 53).
+        $this->assertSame('pending', $message->media_status);
+        Queue::assertPushed(ArchiveWhatsAppMedia::class, fn ($job) => $job->messageId === $message->id);
+    }
+
+    public function test_text_message_queues_no_archive_and_has_no_media_status(): void
+    {
+        Queue::fake();
+        $shop = $this->connectedShop();
+
+        $this->process($this->inbound('PN', [
+            'from' => '92300', 'id' => 'wamid.TXT', 'timestamp' => (string) now()->timestamp,
+            'type' => 'text', 'text' => ['body' => 'hello'],
+        ]));
+
+        $this->assertNull(Message::where('shop_id', $shop->id)->firstOrFail()->media_status);
+        Queue::assertNotPushed(ArchiveWhatsAppMedia::class);
     }
 
     public function test_a_multi_entry_payload_routes_each_change(): void

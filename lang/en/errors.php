@@ -39,6 +39,7 @@ return [
     'send_failed' => "The message couldn't be sent. Please try again.",
     'window_closed' => "This customer hasn't replied in the last 24 hours. WhatsApp only allows an approved template now, so pick a template instead of typing a message.",
     'invalid_media' => "That media file can't be sent.",
+    'media_unavailable' => 'This file is no longer available from WhatsApp. WhatsApp only keeps media for a limited time, and this one has passed that.',
 
     // Settings — messaging policy
     'invalid_quiet_hours' => 'Quiet hours need a start and end time like 22:00-08:00. Enter both in 24-hour time, or leave it blank for no quiet hours.',
@@ -54,6 +55,7 @@ return [
 
     // Templates
     'template_not_approved' => 'The template ":template" is not approved by WhatsApp yet, so it cannot be sent. Check its status on the Templates page.',
+    'template_rejected' => 'WhatsApp wouldn\'t send with the template ":template" — it may not be approved. Check its status on the Templates page.',
     'template_needs_variables' => 'The template ":template" has blanks to fill in, and campaigns cannot fill them yet. Choose a template with no blanks.',
     'not_a_draft' => 'Only drafts can be edited directly. Submit a new version to change an approved template.',
     'name_taken' => 'A template with that name and language already exists.',

@@ -3,8 +3,10 @@
 namespace Tests\Feature\Shopify;
 
 use App\Models\Shop;
+use App\Services\WhatsApp\MediaStore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\InteractsWithShopify;
 use Tests\TestCase;
@@ -103,6 +105,27 @@ class WebhookTest extends TestCase
         $this->assertNull($shop->refresh_token_expires_at);
         $this->assertNotNull($shop->uninstalled_at);
         $this->assertFalse($shop->isInstalled());
+    }
+
+    public function test_app_uninstalled_sweeps_the_shops_cached_media(): void
+    {
+        Storage::fake('local');
+        $shop = $this->installedShop();
+        $store = app(MediaStore::class);
+        $store->write($shop->id, 'MEDIA_1', 'the-image-bytes', 'image/jpeg');
+
+        // Another shop's media stays put.
+        $otherShop = Shop::factory()->create();
+        $store->write($otherShop->id, 'FOREIGN', 'x', 'image/jpeg');
+
+        $this->postWebhook('/webhooks/app/uninstalled', [
+            'id' => 1,
+            'domain' => $this->shopDomain,
+            'myshopify_domain' => $this->shopDomain,
+        ])->assertOk();
+
+        Storage::disk('local')->assertMissing($store->path($shop->id, 'MEDIA_1'));
+        Storage::disk('local')->assertExists($store->path($otherShop->id, 'FOREIGN'));
     }
 
     public function test_app_uninstalled_for_an_unknown_shop_is_acknowledged(): void
