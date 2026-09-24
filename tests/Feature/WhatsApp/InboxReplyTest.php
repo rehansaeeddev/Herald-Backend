@@ -152,6 +152,19 @@ class InboxReplyTest extends TestCase
         ])->assertStatus(201)->assertJsonPath('message.status', 'sent');
     }
 
+    public function test_meta_132001_returns_template_rejected_not_a_generic_failure(): void
+    {
+        // Approved in our DB (so the gate passes) but Meta rejects it as not
+        // approved/existing — the merchant should see an honest template error.
+        $this->connect();
+        Template::factory()->create(['shop_id' => $this->shop->id, 'name' => 'promo', 'language' => 'en_US', 'category' => 'marketing', 'status' => 'approved']);
+        Http::fake([self::MESSAGES => Http::response(['error' => ['message' => 'template does not exist', 'code' => 132001]], 400)]);
+
+        $this->reply($this->conversation([], ['consent_status' => 'subscribed']), [
+            'type' => 'template', 'template' => 'promo', 'language' => 'en_US',
+        ])->assertStatus(422)->assertJsonPath('code', 'template_rejected');
+    }
+
     public function test_reauth_required_returns_409_and_flags_the_connection(): void
     {
         $connection = $this->connect();

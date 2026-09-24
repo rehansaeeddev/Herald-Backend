@@ -146,6 +146,12 @@ class InboxController extends Controller
         } catch (WhatsAppNotConnected $e) {
             return $this->error('not_connected', 422);
         } catch (WhatsAppApiException $e) {
+            // Meta rejected the template itself (e.g. approved in our DB but not
+            // at Meta) — say so honestly instead of a generic "try again".
+            if ($e->isTemplateProblem()) {
+                return $this->error('template_rejected', 422, ['template' => $data['template'] ?? '']);
+            }
+
             return $this->error('send_failed', 502);
         }
 

@@ -55,6 +55,7 @@ return [
 
     // Templates
     'template_not_approved' => 'The template ":template" is not approved by WhatsApp yet, so it cannot be sent. Check its status on the Templates page.',
+    'template_rejected' => 'WhatsApp wouldn\'t send with the template ":template" — it may not be approved. Check its status on the Templates page.',
     'template_needs_variables' => 'The template ":template" has blanks to fill in, and campaigns cannot fill them yet. Choose a template with no blanks.',
     'not_a_draft' => 'Only drafts can be edited directly. Submit a new version to change an approved template.',
     'name_taken' => 'A template with that name and language already exists.',
