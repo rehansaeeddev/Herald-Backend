@@ -22,12 +22,14 @@ return [
 
     'api_key' => env('AI_API_KEY'),
 
-    // The workhorse model — drafts customer replies. Groq default; swap freely.
-    'model' => env('AI_MODEL', 'llama-3.3-70b-versatile'),
+    // The workhorse model — drafts customer replies. Must be a model the key's
+    // account can access (a stale id 404s at call time — see the model health
+    // check). Groq's gpt-oss-120b is a safe current default; swap freely.
+    'model' => env('AI_MODEL', 'openai/gpt-oss-120b'),
 
     // A smaller, cheaper model for high-volume, low-stakes calls (intent tags,
     // short classifications). Falls back to the main model when unset.
-    'fast_model' => env('AI_FAST_MODEL', 'llama-3.1-8b-instant'),
+    'fast_model' => env('AI_FAST_MODEL', 'openai/gpt-oss-20b'),
 
     'http_timeout' => (int) env('AI_HTTP_TIMEOUT', 30),
 

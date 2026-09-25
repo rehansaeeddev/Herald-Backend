@@ -9,6 +9,7 @@ use App\Models\Shop;
 use App\Models\WhatsappConnection;
 use App\Services\Ai\ChatClient;
 use App\Services\Ai\ReplySuggester;
+use App\Services\Ai\SuggestionResult;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -24,7 +25,9 @@ use Illuminate\Support\Str;
  */
 class EvalReplies extends Command
 {
-    protected $signature = 'ai:eval-replies {--sleep=500 : Milliseconds between calls, to respect provider rate limits}';
+    protected $signature = 'ai:eval-replies
+        {--model= : Override the workhorse model for this run (e.g. openai/gpt-oss-120b)}
+        {--sleep=500 : Milliseconds between calls, to respect provider rate limits}';
 
     protected $description = 'Evaluate the AI reply brain against ~30 realistic messages with a sample FAQ (prints a table).';
 
@@ -72,7 +75,7 @@ class EvalReplies extends Command
         ['mixed language', 'Bro mera parcel kab aayega, its been a week'],
     ];
 
-    public function handle(ReplySuggester $suggester, ChatClient $ai): int
+    public function handle(): int
     {
         if (app()->isProduction()) {
             $this->error('Refused: ai:eval-replies does not run in production.');
@@ -80,12 +83,20 @@ class EvalReplies extends Command
             return self::FAILURE;
         }
 
+        // Optionally override the workhorse model for this run, then resolve the
+        // brain so its ChatClient picks up the override.
+        if (filled($this->option('model'))) {
+            config(['ai.model' => (string) $this->option('model')]);
+        }
+
+        $ai = app(ChatClient::class);
         if (! $ai->configured()) {
             $this->error('AI is not configured — set AI_API_KEY (and AI_BASE_URL/AI_MODEL) in .env, then rerun.');
 
             return self::FAILURE;
         }
 
+        $suggester = app(ReplySuggester::class);
         $sleepUs = max(0, (int) $this->option('sleep')) * 1000;
 
         DB::beginTransaction();
@@ -96,6 +107,7 @@ class EvalReplies extends Command
             $rows = [];
             $sent = 0;
             $handoff = 0;
+            $latencies = [];
 
             foreach (self::CASES as [$category, $text]) {
                 // One inbound message = the transcript for this case.
@@ -105,7 +117,8 @@ class EvalReplies extends Command
                     'body' => $text, 'status' => 'received', 'sent_at' => now(),
                 ]);
 
-                $result = $suggester->suggest($conversation);
+                [$result, $ms] = $this->suggestWithRetry($suggester, $conversation);
+                $latencies[] = $ms;
 
                 $result->handoff ? $handoff++ : $sent++;
                 $rows[] = [
@@ -114,6 +127,7 @@ class EvalReplies extends Command
                     $result->handoff ? 'HANDOFF' : 'send',
                     $result->reason ?? '',
                     number_format($result->confidence, 2),
+                    $ms.'ms',
                     Str::limit(str_replace("\n", ' ', $result->reply), 60),
                 ];
 
@@ -122,15 +136,48 @@ class EvalReplies extends Command
                 }
             }
 
-            $this->table(['Category', 'Message', 'Action', 'Reason', 'Conf', 'Reply'], $rows);
+            $this->table(['Category', 'Message', 'Action', 'Reason', 'Conf', 'Latency', 'Reply'], $rows);
             $this->newLine();
-            $this->info("Model: {$ai->model()}   Sent: {$sent}   Handoff: {$handoff}   Total: ".count(self::CASES));
+            $avg = $latencies === [] ? 0 : (int) round(array_sum($latencies) / count($latencies));
+            $max = $latencies === [] ? 0 : max($latencies);
+            $this->info("Model: {$ai->model()}   Sent: {$sent}   Handoff: {$handoff}   Total: ".count(self::CASES)."   Latency avg {$avg}ms / max {$max}ms");
         } finally {
             // Nothing persists — this was only a sandbox for the eval.
             DB::rollBack();
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Run one suggestion, retrying only when the result is a provider_error
+     * handoff — the brain uses that code solely for transport failures (429 /
+     * 5xx / bad JSON), never for a content decision, so it's a safe signal that
+     * the free-tier rate limit throttled us rather than the model refusing.
+     * Latency is measured for the returning call only, not the backoff waits.
+     *
+     * @return array{0: SuggestionResult, 1: int}
+     */
+    private function suggestWithRetry(ReplySuggester $suggester, Conversation $conversation): array
+    {
+        $waits = [0, 3, 6, 12]; // seconds before each attempt (first: none)
+        $result = null;
+        $ms = 0;
+
+        foreach ($waits as $wait) {
+            if ($wait > 0) {
+                sleep($wait);
+            }
+            $started = microtime(true);
+            $result = $suggester->suggest($conversation);
+            $ms = (int) round((microtime(true) - $started) * 1000);
+
+            if (! ($result->handoff && $result->reason === 'provider_error')) {
+                break;
+            }
+        }
+
+        return [$result, $ms];
     }
 
     /** @return array{0: Shop, 1: Conversation} */
