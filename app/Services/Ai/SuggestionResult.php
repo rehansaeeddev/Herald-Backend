@@ -25,12 +25,27 @@ final readonly class SuggestionResult
     /** Safe fallback when a handoff carries no recognised reason code. */
     private const REASON_DEFAULT = 'escalation';
 
+    /** Hard ceiling on a reply, just under WhatsApp's 4096-char limit — a guard
+     *  against a runaway model, not the normal length (the prompt asks for ≤3
+     *  sentences). */
+    private const MAX_REPLY_CHARS = 4000;
+
     public function __construct(
         public string $reply,
         public float $confidence,
         public bool $handoff,
         public ?string $reason = null,
     ) {}
+
+    /**
+     * The output contract in one place: safe to send WITHOUT a human only when
+     * this is not a handoff and there is actual text. The auto-reply engine gates
+     * on this; suggestions may still show a draft the human reviews.
+     */
+    public function canAutoSend(): bool
+    {
+        return ! $this->handoff && $this->reply !== '';
+    }
 
     /**
      * Build a result from the raw JSON content the model returned.
@@ -46,17 +61,34 @@ final readonly class SuggestionResult
             return self::handoff('provider_error');
         }
 
-        $confidence = (float) data_get($data, 'confidence', 0.0);
+        $reply = self::clampReply(trim((string) data_get($data, 'reply', '')));
+        $confidence = max(0.0, min(1.0, (float) data_get($data, 'confidence', 0.0)));
         // filter_var so a model that returns "false"/"true"/0/1 (not a real
         // boolean) still maps correctly; anything unrecognised → false.
         $handoff = filter_var(data_get($data, 'handoff', false), FILTER_VALIDATE_BOOL);
 
+        // Contract: a non-handoff result must carry something to send. An empty
+        // reply that isn't flagged as a handoff is degenerate — treat it as a
+        // handoff so no consumer ever "sends nothing".
+        $forcedReason = null;
+        if (! $handoff && $reply === '') {
+            $handoff = true;
+            $forcedReason = 'unclear_request';
+        }
+
         return new self(
-            reply: trim((string) data_get($data, 'reply', '')),
-            confidence: max(0.0, min(1.0, $confidence)),
+            reply: $reply,
+            confidence: $confidence,
             handoff: $handoff,
-            reason: self::normalizeReason(data_get($data, 'reason'), $handoff),
+            reason: $forcedReason ?? self::normalizeReason(data_get($data, 'reason'), $handoff),
         );
+    }
+
+    private static function clampReply(string $reply): string
+    {
+        return mb_strlen($reply) > self::MAX_REPLY_CHARS
+            ? rtrim(mb_substr($reply, 0, self::MAX_REPLY_CHARS))
+            : $reply;
     }
 
     /**
