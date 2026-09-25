@@ -48,6 +48,17 @@ return [
     // Auto-reply acknowledging a COD YES/NO reply (item 30). Only on a change.
     'cod_autoreply' => (bool) env('WHATSAPP_COD_AUTOREPLY', true),
 
+    // Calling (item 58). We don't offer voice/video calls — it's off by default
+    // at Meta and we never enable it. If a `calls` webhook ever arrives we log it
+    // (ids-only) and record the attempt; when auto_reply is on we also send one
+    // "please message us" text per call so the caller isn't left hanging.
+    // Off by default: opt in per deployment to avoid unexpected outbound sends.
+    'calls' => [
+        'auto_reply' => (bool) env('WHATSAPP_CALLS_AUTO_REPLY', false),
+        // Blank → the lang string whatsapp.calls_unsupported.
+        'auto_reply_message' => env('WHATSAPP_CALLS_AUTO_REPLY_MESSAGE'),
+    ],
+
     // Hard ceiling for a media download (bytes). Meta's own max is 100 MB.
     'max_media_bytes' => (int) env('WHATSAPP_MAX_MEDIA_BYTES', 100 * 1024 * 1024),
 

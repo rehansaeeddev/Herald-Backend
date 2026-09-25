@@ -49,6 +49,15 @@ class Inbox
             $query->where('unread', filter_var($filters['unread'], FILTER_VALIDATE_BOOLEAN));
         }
 
+        // AI review filters (item 63): chats the bot handed to a human, or that it
+        // answered on its own (and hasn't since been handed off).
+        if (($filters['ai'] ?? null) === 'needs_you') {
+            $query->whereNotNull('ai_handoff_at');
+        } elseif (($filters['ai'] ?? null) === 'answered') {
+            $query->whereNull('ai_handoff_at')
+                ->whereHas('messages', fn ($m) => $m->where('from_bot', true));
+        }
+
         if (! empty($filters['updated_after'])) {
             $query->where('updated_at', '>', Carbon::parse($filters['updated_after']));
         }
@@ -119,12 +128,20 @@ class Inbox
 
         $to = (string) $contact->wa_id;
 
-        return $this->attemptSend($connection, $message, fn (): string => match ($type) {
+        $sent = $this->attemptSend($connection, $message, fn (): string => match ($type) {
             'text' => $this->cloudApi->sendText($connection, $to, (string) $input['body']),
             'template' => $this->cloudApi->sendTemplate($connection, $to, (string) $input['template'], (string) $input['language'], $input['components'] ?? []),
             'media' => $this->sendMedia($connection, $to, $input, $message),
             default => throw new \InvalidArgumentException("Unknown reply type: {$type}"),
         });
+
+        // A human reply clears any AI handoff flag (item 63) — the "Needs you"
+        // chip empties once a person has answered. A bot reply doesn't clear it.
+        if (empty($input['from_bot']) && $conversation->ai_handoff_at !== null) {
+            $conversation->forceFill(['ai_handoff_at' => null])->save();
+        }
+
+        return $sent;
     }
 
     /**
@@ -200,7 +217,8 @@ class Inbox
 
     public function resolve(Conversation $conversation): void
     {
-        $conversation->forceFill(['status' => 'closed', 'unread' => false])->save();
+        // Resolving also clears the AI handoff flag (item 63).
+        $conversation->forceFill(['status' => 'closed', 'unread' => false, 'ai_handoff_at' => null])->save();
     }
 
     /** Record (or withdraw) a contact's consent, with source, timestamp, and a log. */
@@ -243,6 +261,9 @@ class Inbox
                 'conversation_id' => $conversation->id,
                 'client_message_id' => $clientMessageId,
                 'direction' => 'outbound',
+                // AI auto-replies pass from_bot so they render with a Bot badge and
+                // count toward the assistant's rate caps.
+                'from_bot' => (bool) ($input['from_bot'] ?? false),
                 'type' => $messageType,
                 'body' => $body,
                 'template_name' => $templateName,

@@ -8,4 +8,7 @@ return [
     // Acknowledgements sent when a customer confirms/declines a COD order.
     'cod_confirmed' => 'Thanks! Your cash-on-delivery order is confirmed and on its way.',
     'cod_declined' => "No problem — we've cancelled your cash-on-delivery order.",
+
+    // Sent (optionally) when a customer tries to call — we don't take calls.
+    'calls_unsupported' => "We don't take calls on WhatsApp here — please send us a message and we'll help you right away.",
 ];

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Dashboard;
 
+use App\Console\Commands\CheckAiModel;
 use App\Models\ScheduledSend;
 use App\Models\Shop;
 use App\Models\Template;
@@ -9,6 +10,7 @@ use App\Models\WebhookRejection;
 use App\Models\WhatsappConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
 use Tests\Concerns\InteractsWithShopify;
 use Tests\TestCase;
@@ -55,6 +57,27 @@ class DashboardHealthTest extends TestCase
             ->assertJsonPath('rows.2.key', 'send_queue')
             ->assertJsonPath('rows.3.key', 'template_drafts')
             ->assertJsonPath('rows.4.key', 'access_token');
+    }
+
+    public function test_ai_row_is_absent_when_ai_is_off_but_appears_when_configured(): void
+    {
+        $this->installedShop();
+
+        // AI off (default in tests) → no sixth row.
+        $this->health()->assertOk()->assertJsonCount(5, 'rows');
+
+        // Configured + last check passed → a success 'ai_model' row is appended.
+        config(['ai.api_key' => 'k', 'ai.base_url' => 'https://ai.test/v1', 'ai.model' => 'good-model']);
+        Cache::put(CheckAiModel::CACHE_KEY, ['ok' => true, 'checked_at' => now()->toIso8601String()], now()->addDay());
+
+        $this->health()->assertOk()
+            ->assertJsonCount(6, 'rows')
+            ->assertJsonPath('rows.5.key', 'ai_model')
+            ->assertJsonPath('rows.5.tone', 'success');
+
+        // A failed model check → the row turns critical.
+        Cache::put(CheckAiModel::CACHE_KEY, ['ok' => false, 'checked_at' => now()->toIso8601String()], now()->addDay());
+        $this->health()->assertOk()->assertJsonPath('rows.5.tone', 'critical');
     }
 
     // ---- meta cloud api ----------------------------------------------------

@@ -154,6 +154,76 @@ class SettingsControllerTest extends TestCase
         $this->assertFalse($connection->refresh()->require_opt_in);
     }
 
+    public function test_show_includes_assistant_defaults_when_connected(): void
+    {
+        $shop = $this->installedShop();
+        $this->connect($shop);
+
+        $this->settings()
+            ->assertOk()
+            ->assertJsonPath('assistant.mode', 'suggest') // configured shop keeps the Suggest button
+            ->assertJsonPath('assistant.confidence', 'balanced')
+            ->assertJsonPath('assistant.away', false)
+            ->assertJsonPath('assistant.kill', false)
+            ->assertJsonPath('assistant.daily_cap', 200)
+            ->assertJsonPath('assistant.per_conversation_cap', 3);
+    }
+
+    public function test_patch_assistant_persists_settings(): void
+    {
+        $shop = $this->installedShop();
+        $connection = $this->connect($shop);
+
+        $this->save('assistant', [
+            'mode' => 'auto', 'away' => true, 'confidence' => 'confident',
+            'holding_enabled' => true, 'holding_message' => 'We are closed; we open at 10am.',
+            'greeting' => 'This is an automated assistant.', 'knowledge' => 'We ship in 3 days.',
+            'daily_cap' => 50, 'per_conversation_cap' => 2, 'kill' => false,
+        ])->assertOk()
+            ->assertJsonPath('assistant.mode', 'auto')
+            ->assertJsonPath('assistant.away', true)
+            ->assertJsonPath('assistant.confidence', 'confident')
+            ->assertJsonPath('assistant.holding_enabled', true)
+            ->assertJsonPath('assistant.daily_cap', 50);
+
+        $connection->refresh();
+        $this->assertSame('auto', $connection->ai_mode);
+        $this->assertSame('We ship in 3 days.', $connection->ai_knowledge);
+        $this->assertSame(2, $connection->ai_per_conversation_cap);
+    }
+
+    public function test_patch_assistant_keeps_only_known_business_hours_days(): void
+    {
+        $shop = $this->installedShop();
+        $connection = $this->connect($shop);
+
+        $this->save('assistant', ['business_hours' => [
+            'mon' => ['open' => '09:00', 'close' => '18:00'],
+            'notaday' => ['open' => '00:00', 'close' => '23:59'],
+        ]])->assertOk();
+
+        $this->assertSame(['mon' => ['open' => '09:00', 'close' => '18:00']], $connection->refresh()->ai_business_hours);
+    }
+
+    public function test_patch_assistant_rejects_bad_values(): void
+    {
+        $shop = $this->installedShop();
+        $this->connect($shop);
+
+        $this->save('assistant', ['mode' => 'sideways'])->assertStatus(422);
+        $this->save('assistant', ['confidence' => 'reckless'])->assertStatus(422);
+        $this->save('assistant', ['business_hours' => ['mon' => ['open' => '9am', 'close' => '18:00']]])->assertStatus(422);
+    }
+
+    public function test_patch_assistant_clears_text_with_empty_string(): void
+    {
+        $shop = $this->installedShop();
+        $connection = $this->connect($shop, ['ai_greeting' => 'old greeting']);
+
+        $this->save('assistant', ['greeting' => ''])->assertOk()->assertJsonPath('assistant.greeting', null);
+        $this->assertNull($connection->refresh()->ai_greeting);
+    }
+
     public function test_patch_an_unknown_category_is_404(): void
     {
         $shop = $this->installedShop();

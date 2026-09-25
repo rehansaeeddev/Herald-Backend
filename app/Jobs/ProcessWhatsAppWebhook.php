@@ -3,8 +3,12 @@
 namespace App\Jobs;
 
 use App\Enums\TemplateStatus;
+use App\Models\Contact;
+use App\Models\Conversation;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
+use App\Services\Ai\AutoReplyPolicy;
+use App\Services\WhatsApp\CloudApi;
 use App\Services\WhatsApp\CodKeywords;
 use App\Services\WhatsApp\ConsentKeywords;
 use Illuminate\Bus\Queueable;
@@ -13,7 +17,9 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Processes one Meta webhook payload. Routed per change by phone_number_id, so
@@ -91,6 +97,13 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             $this->handleInbound($connection, (array) $message, is_string($contactName) ? $contactName : null);
         }
 
+        // Calling isn't supported (item 58). A `calls` event would otherwise fall
+        // through here silently — handle it defensively so it's visible and the
+        // caller isn't left hanging.
+        foreach ($value['calls'] ?? [] as $call) {
+            $this->handleCall($connection, (array) $call, is_string($contactName) ? $contactName : null);
+        }
+
         $needsRetry = false;
         foreach ($value['statuses'] ?? [] as $status) {
             $needsRetry = $this->handleStatus($shop, (array) $status) || $needsRetry;
@@ -138,19 +151,31 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             ['last_message_at' => $sentAt],
         );
 
-        [$type, $body, $mediaId, $mediaMime] = $this->parseContent($message);
+        // A reaction isn't a message of its own — attach the emoji to the message
+        // it targets (item 55) rather than storing a blank standalone row.
+        if ((string) ($message['type'] ?? '') === 'reaction') {
+            $this->handleReaction($shop, $conversation, $message, $sentAt);
+
+            return;
+        }
+
+        $parsed = $this->parseContent($message);
+        $mediaId = $parsed['media_id'];
 
         $stored = $shop->messages()->create([
             'conversation_id' => $conversation->id,
             'wa_message_id' => $wamid,
             'direction' => 'inbound',
-            'type' => $type,
-            'body' => $body,
+            'type' => $parsed['type'],
+            'body' => $parsed['body'],
             'media_id' => $mediaId,
-            'media_type' => $mediaId !== null ? $type : null,
-            'media_mime' => $mediaMime,
+            'media_type' => $mediaId !== null ? $parsed['type'] : null,
+            'media_mime' => $parsed['media_mime'],
             // Media is archived from Meta before it ages out (item 53).
             'media_status' => $mediaId !== null ? 'pending' : null,
+            'is_voice' => $parsed['is_voice'],
+            'media_filename' => $parsed['media_filename'],
+            'payload' => $parsed['payload'],
             'status' => 'received',
             'sent_at' => $sentAt,
         ]);
@@ -165,17 +190,116 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             'status' => 'open',
             'unread' => true,
             'last_message_at' => $sentAt,
-            'last_message_preview' => $this->preview($type, $body),
+            'last_message_preview' => $this->preview($parsed),
             // The 24-hour customer-service window re-opens on each inbound message.
             'window_expires_at' => $sentAt->copy()->addDay(),
         ])->save();
 
         // Opt-out/opt-in keywords (STOP / UNSUBSCRIBE / START …) — item 25.
-        app(ConsentKeywords::class)->apply($shop, $conversation, $contact, $connection, $body);
+        $consentHandled = app(ConsentKeywords::class)->apply($shop, $conversation, $contact, $connection, $parsed['body']);
         // COD confirmation replies (YES / NO) — item 30.
-        app(CodKeywords::class)->apply($shop, $conversation, $contact, $connection, $body);
+        $codHandled = app(CodKeywords::class)->apply($shop, $conversation, $contact, $connection, $parsed['body']);
 
-        // Hook point: AI auto-replies (Phase 5).
+        // AI auto-reply (item 42 stage 2) — only when a keyword didn't already
+        // answer and the cheap eligibility guards pass. The queued job re-checks
+        // everything and does the sending; the webhook just decides to enqueue.
+        if (! $consentHandled && ! $codHandled
+            && app(AutoReplyPolicy::class)->shouldConsider($conversation, $connection, $stored)) {
+            AutoReplyToConversation::dispatch($conversation->id, $stored->id);
+        }
+    }
+
+    /**
+     * A `calls` webhook event (item 58). We don't offer calling, so it never
+     * "rings" — we log it (ids-only) and, once per call, record the attempt and
+     * optionally send a "please message us" reply. Meta can send several events
+     * for one call; the stateful side-effects are de-duped by the call id.
+     *
+     * @param  array<string, mixed>  $call
+     */
+    private function handleCall(WhatsappConnection $connection, array $call, ?string $contactName): void
+    {
+        $callId = (string) ($call['id'] ?? '');
+        $event = (string) ($call['event'] ?? ($call['status'] ?? ''));
+        $from = (string) ($call['from'] ?? '');
+
+        // Visible on every event; never carries a name or number.
+        Log::info('WhatsApp call event received (calling is not supported).', [
+            'shop_id' => $connection->shop_id,
+            'call_id' => $callId,
+            'event' => $event,
+        ]);
+
+        // Can't attribute a call with no sender — nothing more to do.
+        if ($from === '') {
+            return;
+        }
+
+        // Do the stateful work once per call, whatever repeat events arrive.
+        $dedupeKey = 'wa_call_reply:'.$connection->id.':'.($callId !== '' ? $callId : $from);
+        if (! Cache::add($dedupeKey, true, now()->addDay())) {
+            return;
+        }
+
+        $shop = $connection->shop;
+        $contact = $shop->contacts()->firstOrCreate(['wa_id' => $from]);
+        if ($contactName !== null && $contact->name !== $contactName) {
+            $contact->name = $contactName;
+            $contact->save();
+        }
+
+        $conversation = $shop->conversations()->firstOrCreate(
+            ['contact_id' => $contact->id],
+            ['last_message_at' => now()],
+        );
+        $conversation->forceFill([
+            'status' => 'open',
+            'unread' => true,
+            'last_message_at' => now(),
+            'last_message_preview' => '📞 Tried to call',
+        ])->save();
+
+        $shop->activityEvents()->create([
+            'category' => 'system',
+            'tone' => 'info',
+            'text' => 'Customer tried to call (calling not supported).',
+            'meta' => ['type' => 'call', 'contact_id' => $contact->id, 'call_id' => $callId],
+        ]);
+
+        if (config('whatsapp.calls.auto_reply')) {
+            $text = (string) (config('whatsapp.calls.auto_reply_message') ?: __('whatsapp.calls_unsupported'));
+            $this->sendCallAutoReply($shop, $conversation, $contact, $connection, $text);
+        }
+    }
+
+    /**
+     * Best-effort "we don't take calls" reply, stored as an outbound message.
+     * Mirrors the keyword auto-reply path; a failure never propagates.
+     */
+    private function sendCallAutoReply(Shop $shop, Conversation $conversation, Contact $contact, WhatsappConnection $connection, string $text): void
+    {
+        try {
+            $wamid = app(CloudApi::class)->sendText($connection, (string) $contact->wa_id, $text);
+        } catch (Throwable) {
+            Log::warning('WhatsApp call auto-reply failed to send.', ['contact_id' => $contact->id]);
+
+            return;
+        }
+
+        $shop->messages()->create([
+            'conversation_id' => $conversation->id,
+            'wa_message_id' => $wamid,
+            'direction' => 'outbound',
+            'type' => 'text',
+            'body' => $text,
+            'status' => 'sent',
+            'sent_at' => now(),
+        ]);
+
+        $conversation->forceFill([
+            'last_message_at' => now(),
+            'last_message_preview' => mb_substr($text, 0, 200),
+        ])->save();
     }
 
     /**
@@ -279,38 +403,144 @@ class ProcessWhatsAppWebhook implements ShouldQueue
     }
 
     /**
+     * Attach a customer's reaction to the message it targets rather than storing
+     * a blank standalone row (item 55). An empty emoji means the reaction was
+     * removed. A reaction to a message we never stored is logged (ids-only) and
+     * dropped — there's nothing to attach it to.
+     *
      * @param  array<string, mixed>  $message
-     * @return array{0: string, 1: ?string, 2: ?string, 3: ?string} [type, body, mediaId, mediaMime]
+     */
+    private function handleReaction(Shop $shop, Conversation $conversation, array $message, Carbon $sentAt): void
+    {
+        $targetWamid = (string) data_get($message, 'reaction.message_id', '');
+        if ($targetWamid === '') {
+            return;
+        }
+
+        $target = $shop->messages()->where('wa_message_id', $targetWamid)->first();
+        if ($target === null) {
+            Log::info('WhatsApp reaction for an unknown message, dropped.', ['wa_message_id' => $targetWamid]);
+
+            return;
+        }
+
+        $emoji = (string) data_get($message, 'reaction.emoji', '');
+        $target->forceFill(['reaction_emoji' => $emoji !== '' ? $emoji : null])->save();
+
+        // A reaction is customer activity: it reopens the 24-hour window and
+        // marks the thread unread so the agent sees it.
+        $conversation->forceFill([
+            'status' => 'open',
+            'unread' => true,
+            'last_message_at' => $sentAt,
+            'last_message_preview' => $emoji !== '' ? 'Reacted '.$emoji : 'Removed a reaction',
+            'window_expires_at' => $sentAt->copy()->addDay(),
+        ])->save();
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     * @return array{type: string, body: ?string, media_id: ?string, media_mime: ?string, is_voice: bool, media_filename: ?string, payload: ?array<string, mixed>}
      */
     private function parseContent(array $message): array
     {
         $type = (string) ($message['type'] ?? 'text');
 
+        $parsed = [
+            'type' => $type,
+            'body' => null,
+            'media_id' => null,
+            'media_mime' => null,
+            'is_voice' => false,
+            'media_filename' => null,
+            'payload' => null,
+        ];
+
         if ($type === 'text') {
-            return ['text', data_get($message, 'text.body'), null, null];
+            $parsed['body'] = data_get($message, 'text.body');
+
+            return $parsed;
         }
 
         if (in_array($type, ['image', 'video', 'audio', 'document', 'sticker'], true)) {
-            return [
-                $type,
-                data_get($message, "{$type}.caption"),
-                data_get($message, "{$type}.id"),
-                data_get($message, "{$type}.mime_type"),
-            ];
+            $parsed['body'] = data_get($message, "{$type}.caption");
+            $parsed['media_id'] = data_get($message, "{$type}.id");
+            $parsed['media_mime'] = data_get($message, "{$type}.mime_type");
+            // A voice note vs an uploaded audio file — Meta flags it on the audio.
+            $parsed['is_voice'] = $type === 'audio' && (bool) data_get($message, 'audio.voice', false);
+            $parsed['media_filename'] = $type === 'document' ? data_get($message, 'document.filename') : null;
+
+            return $parsed;
         }
 
-        // interactive / button / location / … — keep the type, best-effort body.
+        // A shared pin: keep the coordinates and any label/address (item 56).
+        if ($type === 'location') {
+            $parsed['payload'] = array_filter([
+                'latitude' => data_get($message, 'location.latitude'),
+                'longitude' => data_get($message, 'location.longitude'),
+                'name' => data_get($message, 'location.name'),
+                'address' => data_get($message, 'location.address'),
+            ], fn ($value) => $value !== null && $value !== '');
+
+            return $parsed;
+        }
+
+        // One or more contact cards: keep each name + its phone numbers (item 56).
+        if ($type === 'contacts') {
+            $cards = [];
+            foreach ((array) data_get($message, 'contacts', []) as $card) {
+                $phones = [];
+                foreach ((array) data_get($card, 'phones', []) as $phone) {
+                    $number = data_get($phone, 'phone');
+                    if ($number !== null && $number !== '') {
+                        $phones[] = array_filter([
+                            'phone' => $number,
+                            'wa_id' => data_get($phone, 'wa_id'),
+                        ], fn ($value) => $value !== null && $value !== '');
+                    }
+                }
+                $cards[] = array_filter([
+                    'name' => data_get($card, 'name.formatted_name'),
+                    'phones' => $phones,
+                ], fn ($value) => $value !== null && $value !== '' && $value !== []);
+            }
+            $parsed['payload'] = ['contacts' => $cards];
+
+            return $parsed;
+        }
+
+        // interactive / button / … — keep the type, best-effort body.
         // Covers template quick-reply buttons and both interactive reply kinds so
         // a tapped "Stop promotions" reaches the keyword check (item 25).
-        $body = data_get($message, 'button.text')
+        $parsed['body'] = data_get($message, 'button.text')
             ?? data_get($message, 'interactive.list_reply.title')
             ?? data_get($message, 'interactive.button_reply.title');
 
-        return [$type, $body, null, null];
+        return $parsed;
     }
 
-    private function preview(string $type, ?string $body): string
+    /**
+     * A short, human list-preview. Falls back to a friendly per-type label so a
+     * media / location / contact message reads as more than "[image]".
+     *
+     * @param  array{type: string, body: ?string, is_voice: bool, media_filename: ?string, payload: ?array<string, mixed>}  $parsed
+     */
+    private function preview(array $parsed): string
     {
-        return ($body !== null && $body !== '') ? mb_substr($body, 0, 200) : '['.$type.']';
+        $body = $parsed['body'];
+        if ($body !== null && $body !== '') {
+            return mb_substr($body, 0, 200);
+        }
+
+        return match ($parsed['type']) {
+            'image' => '📷 Photo',
+            'video' => '🎥 Video',
+            'audio' => $parsed['is_voice'] ? '🎤 Voice message' : '🎵 Audio',
+            'document' => '📄 '.($parsed['media_filename'] ?? 'Document'),
+            'sticker' => 'Sticker',
+            'location' => '📍 '.((string) (data_get($parsed, 'payload.name') ?: data_get($parsed, 'payload.address') ?: 'Location')),
+            'contacts' => '👤 '.((string) (data_get($parsed, 'payload.contacts.0.name') ?: 'Contact card')),
+            default => '['.$parsed['type'].']',
+        };
     }
 }
