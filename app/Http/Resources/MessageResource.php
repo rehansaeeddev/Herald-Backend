@@ -37,6 +37,8 @@ class MessageResource extends JsonResource
             'is_voice' => (bool) $this->is_voice,
             'media_filename' => $this->media_filename,
             'reaction_emoji' => $this->reaction_emoji,
+            // Structured location / contact-card data (item 56); null otherwise.
+            'payload' => $this->payload,
             'status' => $this->status,
             'error_reason' => $this->error_reason,
             'wa_message_id' => $this->wa_message_id,

@@ -164,6 +164,7 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             'media_status' => $mediaId !== null ? 'pending' : null,
             'is_voice' => $parsed['is_voice'],
             'media_filename' => $parsed['media_filename'],
+            'payload' => $parsed['payload'],
             'status' => 'received',
             'sent_at' => $sentAt,
         ]);
@@ -178,7 +179,7 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             'status' => 'open',
             'unread' => true,
             'last_message_at' => $sentAt,
-            'last_message_preview' => $this->preview($parsed['type'], $parsed['body']),
+            'last_message_preview' => $this->preview($parsed),
             // The 24-hour customer-service window re-opens on each inbound message.
             'window_expires_at' => $sentAt->copy()->addDay(),
         ])->save();
@@ -335,7 +336,7 @@ class ProcessWhatsAppWebhook implements ShouldQueue
 
     /**
      * @param  array<string, mixed>  $message
-     * @return array{type: string, body: ?string, media_id: ?string, media_mime: ?string, is_voice: bool, media_filename: ?string}
+     * @return array{type: string, body: ?string, media_id: ?string, media_mime: ?string, is_voice: bool, media_filename: ?string, payload: ?array<string, mixed>}
      */
     private function parseContent(array $message): array
     {
@@ -348,6 +349,7 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             'media_mime' => null,
             'is_voice' => false,
             'media_filename' => null,
+            'payload' => null,
         ];
 
         if ($type === 'text') {
@@ -367,7 +369,43 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             return $parsed;
         }
 
-        // interactive / button / location / … — keep the type, best-effort body.
+        // A shared pin: keep the coordinates and any label/address (item 56).
+        if ($type === 'location') {
+            $parsed['payload'] = array_filter([
+                'latitude' => data_get($message, 'location.latitude'),
+                'longitude' => data_get($message, 'location.longitude'),
+                'name' => data_get($message, 'location.name'),
+                'address' => data_get($message, 'location.address'),
+            ], fn ($value) => $value !== null && $value !== '');
+
+            return $parsed;
+        }
+
+        // One or more contact cards: keep each name + its phone numbers (item 56).
+        if ($type === 'contacts') {
+            $cards = [];
+            foreach ((array) data_get($message, 'contacts', []) as $card) {
+                $phones = [];
+                foreach ((array) data_get($card, 'phones', []) as $phone) {
+                    $number = data_get($phone, 'phone');
+                    if ($number !== null && $number !== '') {
+                        $phones[] = array_filter([
+                            'phone' => $number,
+                            'wa_id' => data_get($phone, 'wa_id'),
+                        ], fn ($value) => $value !== null && $value !== '');
+                    }
+                }
+                $cards[] = array_filter([
+                    'name' => data_get($card, 'name.formatted_name'),
+                    'phones' => $phones,
+                ], fn ($value) => $value !== null && $value !== '' && $value !== []);
+            }
+            $parsed['payload'] = ['contacts' => $cards];
+
+            return $parsed;
+        }
+
+        // interactive / button / … — keep the type, best-effort body.
         // Covers template quick-reply buttons and both interactive reply kinds so
         // a tapped "Stop promotions" reaches the keyword check (item 25).
         $parsed['body'] = data_get($message, 'button.text')
@@ -377,8 +415,28 @@ class ProcessWhatsAppWebhook implements ShouldQueue
         return $parsed;
     }
 
-    private function preview(string $type, ?string $body): string
+    /**
+     * A short, human list-preview. Falls back to a friendly per-type label so a
+     * media / location / contact message reads as more than "[image]".
+     *
+     * @param  array{type: string, body: ?string, is_voice: bool, media_filename: ?string, payload: ?array<string, mixed>}  $parsed
+     */
+    private function preview(array $parsed): string
     {
-        return ($body !== null && $body !== '') ? mb_substr($body, 0, 200) : '['.$type.']';
+        $body = $parsed['body'];
+        if ($body !== null && $body !== '') {
+            return mb_substr($body, 0, 200);
+        }
+
+        return match ($parsed['type']) {
+            'image' => '📷 Photo',
+            'video' => '🎥 Video',
+            'audio' => $parsed['is_voice'] ? '🎤 Voice message' : '🎵 Audio',
+            'document' => '📄 '.($parsed['media_filename'] ?? 'Document'),
+            'sticker' => 'Sticker',
+            'location' => '📍 '.((string) (data_get($parsed, 'payload.name') ?: data_get($parsed, 'payload.address') ?: 'Location')),
+            'contacts' => '👤 '.((string) (data_get($parsed, 'payload.contacts.0.name') ?: 'Contact card')),
+            default => '['.$parsed['type'].']',
+        };
     }
 }

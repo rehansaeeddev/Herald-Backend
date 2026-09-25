@@ -27,6 +27,7 @@ class Message extends Model
         'is_voice',
         'media_filename',
         'reaction_emoji',
+        'payload',
         'status',
         'error_reason',
         'sent_by_user_id',
@@ -38,6 +39,7 @@ class Message extends Model
         return [
             'from_bot' => 'boolean',
             'is_voice' => 'boolean',
+            'payload' => 'array',
             'sent_at' => 'datetime',
         ];
     }

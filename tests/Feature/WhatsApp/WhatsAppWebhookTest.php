@@ -3,6 +3,7 @@
 namespace Tests\Feature\WhatsApp;
 
 use App\Jobs\ArchiveWhatsAppMedia;
+use App\Models\Message;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -220,5 +221,60 @@ class WhatsAppWebhookTest extends TestCase
         // Nothing to attach to → no rows created at all.
         $this->assertDatabaseMissing('messages', ['type' => 'reaction']);
         $this->assertDatabaseCount('messages', 0);
+    }
+
+    public function test_it_captures_a_shared_location(): void
+    {
+        $shop = $this->connectedShop();
+
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.loc', 'type' => 'location',
+            'location' => ['latitude' => 24.86, 'longitude' => 67.0, 'name' => 'Empress Market', 'address' => 'Saddar, Karachi'],
+        ]))->assertOk();
+
+        $message = Message::where('wa_message_id', 'wamid.loc')->firstOrFail();
+        $this->assertSame('location', $message->type);
+        // JSON round-trips numbers loosely (67.0 → 67), so compare by value.
+        $this->assertEquals(24.86, $message->payload['latitude']);
+        $this->assertEquals(67.0, $message->payload['longitude']);
+        $this->assertSame('Empress Market', $message->payload['name']);
+        $this->assertSame('Saddar, Karachi', $message->payload['address']);
+        $this->assertDatabaseHas('conversations', ['last_message_preview' => '📍 Empress Market']);
+    }
+
+    public function test_a_location_without_a_label_previews_generically(): void
+    {
+        $shop = $this->connectedShop();
+
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.pin', 'type' => 'location',
+            'location' => ['latitude' => 24.86, 'longitude' => 67.0],
+        ]))->assertOk();
+
+        $message = Message::where('wa_message_id', 'wamid.pin')->firstOrFail();
+        $this->assertArrayNotHasKey('name', $message->payload);
+        $this->assertDatabaseHas('conversations', ['last_message_preview' => '📍 Location']);
+    }
+
+    public function test_it_captures_contact_cards(): void
+    {
+        $shop = $this->connectedShop();
+
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.card', 'type' => 'contacts',
+            'contacts' => [[
+                'name' => ['formatted_name' => 'Sara Khan'],
+                'phones' => [['phone' => '+92 300 1234567', 'wa_id' => '923001234567']],
+            ]],
+        ]))->assertOk();
+
+        $message = Message::where('wa_message_id', 'wamid.card')->firstOrFail();
+        $this->assertSame('contacts', $message->type);
+        $cards = $message->payload['contacts'];
+        $this->assertCount(1, $cards);
+        $this->assertSame('Sara Khan', $cards[0]['name']);
+        $this->assertSame('+92 300 1234567', $cards[0]['phones'][0]['phone']);
+        $this->assertSame('923001234567', $cards[0]['phones'][0]['wa_id']);
+        $this->assertDatabaseHas('conversations', ['last_message_preview' => '👤 Sara Khan']);
     }
 }
