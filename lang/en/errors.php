@@ -43,6 +43,9 @@ return [
 
     // AI assistant
     'ai_model_unavailable' => "The AI model set for this store isn't available. Replies are being handed to your team until it's fixed.",
+    'invalid_ai_mode' => 'Choose Off, Suggestions, or Auto-reply for the assistant.',
+    'invalid_ai_confidence' => 'Choose Cautious, Balanced, or Confident.',
+    'invalid_business_hours' => 'Business hours need a start and end time like 09:00 and 18:00.',
 
     // Settings — messaging policy
     'invalid_quiet_hours' => 'Quiet hours need a start and end time like 22:00-08:00. Enter both in 24-hour time, or leave it blank for no quiet hours.',

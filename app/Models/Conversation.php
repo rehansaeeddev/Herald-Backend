@@ -30,6 +30,9 @@ class Conversation extends Model
         'last_message_at',
         'window_expires_at',
         'tags',
+        'ai_handoff_at',
+        'ai_paused',
+        'last_bot_reply_at',
     ];
 
     protected function casts(): array
@@ -39,6 +42,9 @@ class Conversation extends Model
             'tags' => 'array',
             'last_message_at' => 'datetime',
             'window_expires_at' => 'datetime',
+            'ai_handoff_at' => 'datetime',
+            'ai_paused' => 'boolean',
+            'last_bot_reply_at' => 'datetime',
         ];
     }
 
