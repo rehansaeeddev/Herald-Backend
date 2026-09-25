@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Ai\AiController;
+use App\Http\Controllers\Ai\SuggestReplyController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -16,3 +17,6 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::get('status', [AiController::class, 'status']);
+
+// Draft a reply for a conversation (human-in-loop; nothing is sent).
+Route::post('conversations/{conversation}/suggest-reply', [SuggestReplyController::class, 'store']);
