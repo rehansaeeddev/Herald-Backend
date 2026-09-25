@@ -70,6 +70,7 @@ Route::prefix('herald')
         Route::post('conversations/{conversation}/read', [InboxController::class, 'markRead']);
         Route::post('conversations/{conversation}/resolve', [InboxController::class, 'resolve']);
         Route::post('conversations/{conversation}/opt-in', [InboxController::class, 'optIn']);
+        Route::post('conversations/{conversation}/ai-pause', [InboxController::class, 'aiPause']);
 
         // Media proxy (item 20).
         Route::get('media/{mediaId}', [MediaController::class, 'show']);

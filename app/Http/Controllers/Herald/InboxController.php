@@ -49,6 +49,7 @@ class InboxController extends Controller
         $filters = $request->validate([
             'status' => ['nullable', 'in:open,snoozed,closed'],
             'unread' => ['nullable', 'boolean'],
+            'ai' => ['nullable', 'in:needs_you,answered'],
             'search' => ['nullable', 'string', 'max:100'],
             'updated_after' => ['nullable', 'date'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
@@ -209,6 +210,19 @@ class InboxController extends Controller
         $contact = $this->inbox->setOptIn($shop, $model, (bool) $data['opt_in'], $data['source'] ?? 'manual');
 
         return response()->json(['contact' => new ContactResource($contact)]);
+    }
+
+    /** Pause or resume the AI on one conversation (item 63) — an agent silencing
+     *  the bot on a chat they're handling, without touching the global mode. */
+    public function aiPause(Request $request, string $conversation): JsonResponse
+    {
+        $data = $request->validate(['paused' => ['required', 'boolean']]);
+
+        $shop = $this->shop($request);
+        $model = $shop->conversations()->with('contact')->findOrFail($conversation);
+        $model->forceFill(['ai_paused' => (bool) $data['paused']])->save();
+
+        return response()->json(['conversation' => new ConversationResource($model)]);
     }
 
     private function validateMedia(UploadedFile $file): MediaType

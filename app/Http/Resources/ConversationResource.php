@@ -25,6 +25,9 @@ class ConversationResource extends JsonResource
             'last_message_preview' => $this->last_message_preview,
             'last_message_at' => $this->last_message_at?->toIso8601String(),
             'tags' => $this->tags ?? [],
+            // AI review state (item 63): handed to a human, and per-chat pause.
+            'ai_handoff_at' => $this->ai_handoff_at?->toIso8601String(),
+            'ai_paused' => (bool) $this->ai_paused,
             'contact' => new ContactResource($this->whenLoaded('contact')),
             'messages' => MessageResource::collection($this->whenLoaded('messages')),
         ];
