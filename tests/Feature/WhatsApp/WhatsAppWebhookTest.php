@@ -8,6 +8,7 @@ use App\Models\Shop;
 use App\Models\WhatsappConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -276,5 +277,69 @@ class WhatsAppWebhookTest extends TestCase
         $this->assertSame('+92 300 1234567', $cards[0]['phones'][0]['phone']);
         $this->assertSame('923001234567', $cards[0]['phones'][0]['wa_id']);
         $this->assertDatabaseHas('conversations', ['last_message_preview' => '👤 Sara Khan']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $call
+     * @return array<string, mixed>
+     */
+    private function callWebhook(array $call): array
+    {
+        return ['entry' => [['changes' => [['field' => 'calls', 'value' => [
+            'metadata' => ['phone_number_id' => 'PN'],
+            'calls' => [$call],
+        ]]]]]];
+    }
+
+    public function test_a_call_is_recorded_but_never_rings_and_sends_no_reply_by_default(): void
+    {
+        $shop = $this->connectedShop();
+
+        $this->postSigned($this->callWebhook([
+            'id' => 'call.1', 'from' => '923001112233', 'event' => 'connect',
+        ]))->assertOk();
+
+        // Calling stays off: no message of type "call", and no auto-reply by default.
+        $this->assertDatabaseMissing('messages', ['type' => 'call']);
+        $this->assertDatabaseCount('messages', 0);
+        // But the attempt is visible: an unread conversation + an activity event.
+        $this->assertDatabaseHas('conversations', ['unread' => true, 'last_message_preview' => '📞 Tried to call']);
+        $this->assertDatabaseHas('activity_events', ['shop_id' => $shop->id, 'text' => 'Customer tried to call (calling not supported).']);
+    }
+
+    public function test_it_sends_one_call_auto_reply_when_enabled_and_dedupes_repeats(): void
+    {
+        config(['whatsapp.calls.auto_reply' => true]);
+        $shop = $this->connectedShop();
+
+        // Fake the Graph send (CloudApi is final) — it returns the outbound wamid.
+        Http::fake([
+            'https://graph.facebook.com/*/messages' => Http::response(['messages' => [['id' => 'wamid.callreply']]], 200),
+            '*' => Http::response([], 200),
+        ]);
+
+        $call = ['id' => 'call.2', 'from' => '923001112233', 'event' => 'connect'];
+        $this->postSigned($this->callWebhook($call))->assertOk();
+        // Meta often sends several events for one call — the reply must not repeat.
+        $this->postSigned($this->callWebhook($call + ['event' => 'terminate']))->assertOk();
+
+        $this->assertDatabaseHas('messages', [
+            'wa_message_id' => 'wamid.callreply', 'direction' => 'outbound', 'type' => 'text',
+        ]);
+        $this->assertDatabaseCount('messages', 1);
+        $this->assertDatabaseCount('activity_events', 1);
+        Http::assertSentCount(1);
+    }
+
+    public function test_a_call_with_no_sender_is_only_logged(): void
+    {
+        $shop = $this->connectedShop();
+
+        $this->postSigned($this->callWebhook(['id' => 'call.3', 'event' => 'connect']))->assertOk();
+
+        // Nothing to attribute → no conversation, no activity, no reply.
+        $this->assertDatabaseCount('conversations', 0);
+        $this->assertDatabaseCount('activity_events', 0);
+        $this->assertDatabaseCount('messages', 0);
     }
 }

@@ -3,10 +3,12 @@
 namespace App\Jobs;
 
 use App\Enums\TemplateStatus;
+use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
 use App\Services\Ai\AutoReplyPolicy;
+use App\Services\WhatsApp\CloudApi;
 use App\Services\WhatsApp\CodKeywords;
 use App\Services\WhatsApp\ConsentKeywords;
 use Illuminate\Bus\Queueable;
@@ -15,7 +17,9 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Processes one Meta webhook payload. Routed per change by phone_number_id, so
@@ -91,6 +95,13 @@ class ProcessWhatsAppWebhook implements ShouldQueue
 
         foreach ($value['messages'] ?? [] as $message) {
             $this->handleInbound($connection, (array) $message, is_string($contactName) ? $contactName : null);
+        }
+
+        // Calling isn't supported (item 58). A `calls` event would otherwise fall
+        // through here silently — handle it defensively so it's visible and the
+        // caller isn't left hanging.
+        foreach ($value['calls'] ?? [] as $call) {
+            $this->handleCall($connection, (array) $call, is_string($contactName) ? $contactName : null);
         }
 
         $needsRetry = false;
@@ -196,6 +207,99 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             && app(AutoReplyPolicy::class)->shouldConsider($conversation, $connection, $stored)) {
             AutoReplyToConversation::dispatch($conversation->id, $stored->id);
         }
+    }
+
+    /**
+     * A `calls` webhook event (item 58). We don't offer calling, so it never
+     * "rings" — we log it (ids-only) and, once per call, record the attempt and
+     * optionally send a "please message us" reply. Meta can send several events
+     * for one call; the stateful side-effects are de-duped by the call id.
+     *
+     * @param  array<string, mixed>  $call
+     */
+    private function handleCall(WhatsappConnection $connection, array $call, ?string $contactName): void
+    {
+        $callId = (string) ($call['id'] ?? '');
+        $event = (string) ($call['event'] ?? ($call['status'] ?? ''));
+        $from = (string) ($call['from'] ?? '');
+
+        // Visible on every event; never carries a name or number.
+        Log::info('WhatsApp call event received (calling is not supported).', [
+            'shop_id' => $connection->shop_id,
+            'call_id' => $callId,
+            'event' => $event,
+        ]);
+
+        // Can't attribute a call with no sender — nothing more to do.
+        if ($from === '') {
+            return;
+        }
+
+        // Do the stateful work once per call, whatever repeat events arrive.
+        $dedupeKey = 'wa_call_reply:'.$connection->id.':'.($callId !== '' ? $callId : $from);
+        if (! Cache::add($dedupeKey, true, now()->addDay())) {
+            return;
+        }
+
+        $shop = $connection->shop;
+        $contact = $shop->contacts()->firstOrCreate(['wa_id' => $from]);
+        if ($contactName !== null && $contact->name !== $contactName) {
+            $contact->name = $contactName;
+            $contact->save();
+        }
+
+        $conversation = $shop->conversations()->firstOrCreate(
+            ['contact_id' => $contact->id],
+            ['last_message_at' => now()],
+        );
+        $conversation->forceFill([
+            'status' => 'open',
+            'unread' => true,
+            'last_message_at' => now(),
+            'last_message_preview' => '📞 Tried to call',
+        ])->save();
+
+        $shop->activityEvents()->create([
+            'category' => 'system',
+            'tone' => 'info',
+            'text' => 'Customer tried to call (calling not supported).',
+            'meta' => ['type' => 'call', 'contact_id' => $contact->id, 'call_id' => $callId],
+        ]);
+
+        if (config('whatsapp.calls.auto_reply')) {
+            $text = (string) (config('whatsapp.calls.auto_reply_message') ?: __('whatsapp.calls_unsupported'));
+            $this->sendCallAutoReply($shop, $conversation, $contact, $connection, $text);
+        }
+    }
+
+    /**
+     * Best-effort "we don't take calls" reply, stored as an outbound message.
+     * Mirrors the keyword auto-reply path; a failure never propagates.
+     */
+    private function sendCallAutoReply(Shop $shop, Conversation $conversation, Contact $contact, WhatsappConnection $connection, string $text): void
+    {
+        try {
+            $wamid = app(CloudApi::class)->sendText($connection, (string) $contact->wa_id, $text);
+        } catch (Throwable) {
+            Log::warning('WhatsApp call auto-reply failed to send.', ['contact_id' => $contact->id]);
+
+            return;
+        }
+
+        $shop->messages()->create([
+            'conversation_id' => $conversation->id,
+            'wa_message_id' => $wamid,
+            'direction' => 'outbound',
+            'type' => 'text',
+            'body' => $text,
+            'status' => 'sent',
+            'sent_at' => now(),
+        ]);
+
+        $conversation->forceFill([
+            'last_message_at' => now(),
+            'last_message_preview' => mb_substr($text, 0, 200),
+        ])->save();
     }
 
     /**
