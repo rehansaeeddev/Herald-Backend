@@ -3,13 +3,16 @@
 namespace Tests\Feature\WhatsApp;
 
 use App\Jobs\ArchiveWhatsAppMedia;
+use App\Jobs\AutoReplyToConversation;
 use App\Jobs\ProcessWhatsAppWebhook;
+use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -130,6 +133,56 @@ class ProcessWhatsAppWebhookTest extends TestCase
 
         $this->assertNull(Message::where('shop_id', $shop->id)->firstOrFail()->media_status);
         Queue::assertNotPushed(ArchiveWhatsAppMedia::class);
+    }
+
+    public function test_auto_mode_dispatches_an_auto_reply_for_a_text_inbound(): void
+    {
+        Queue::fake();
+        $shop = Shop::factory()->create();
+        WhatsappConnection::factory()->create([
+            'shop_id' => $shop->id, 'status' => 'connected', 'phone_number_id' => 'PN',
+            'ai_mode' => 'auto', 'ai_away' => true,
+        ]);
+
+        $this->process($this->inbound('PN', [
+            'from' => '92300', 'id' => 'wamid.Q', 'timestamp' => (string) now()->timestamp,
+            'type' => 'text', 'text' => ['body' => 'where is my order?'],
+        ]));
+
+        Queue::assertPushed(AutoReplyToConversation::class);
+    }
+
+    public function test_suggest_mode_does_not_dispatch_an_auto_reply(): void
+    {
+        Queue::fake();
+        $this->connectedShop(); // default ai_mode = suggest
+
+        $this->process($this->inbound('PN', [
+            'from' => '92300', 'id' => 'wamid.Q', 'timestamp' => (string) now()->timestamp,
+            'type' => 'text', 'text' => ['body' => 'where is my order?'],
+        ]));
+
+        Queue::assertNotPushed(AutoReplyToConversation::class);
+    }
+
+    public function test_a_handled_consent_keyword_does_not_dispatch_an_auto_reply(): void
+    {
+        Queue::fake();
+        Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.C']]])]);
+        $shop = Shop::factory()->create();
+        WhatsappConnection::factory()->create([
+            'shop_id' => $shop->id, 'status' => 'connected', 'phone_number_id' => 'PN',
+            'ai_mode' => 'auto', 'ai_away' => true,
+        ]);
+        // Subscribed, so STOP is an actual consent change → the keyword handles it.
+        Contact::factory()->create(['shop_id' => $shop->id, 'wa_id' => '92300', 'consent_status' => 'subscribed']);
+
+        $this->process($this->inbound('PN', [
+            'from' => '92300', 'id' => 'wamid.STOP', 'timestamp' => (string) now()->timestamp,
+            'type' => 'text', 'text' => ['body' => 'STOP'],
+        ]));
+
+        Queue::assertNotPushed(AutoReplyToConversation::class);
     }
 
     public function test_a_multi_entry_payload_routes_each_change(): void

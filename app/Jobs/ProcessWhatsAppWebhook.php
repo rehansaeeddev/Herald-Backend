@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\TemplateStatus;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
+use App\Services\Ai\AutoReplyPolicy;
 use App\Services\WhatsApp\CodKeywords;
 use App\Services\WhatsApp\ConsentKeywords;
 use Illuminate\Bus\Queueable;
@@ -171,11 +172,17 @@ class ProcessWhatsAppWebhook implements ShouldQueue
         ])->save();
 
         // Opt-out/opt-in keywords (STOP / UNSUBSCRIBE / START …) — item 25.
-        app(ConsentKeywords::class)->apply($shop, $conversation, $contact, $connection, $body);
+        $consentHandled = app(ConsentKeywords::class)->apply($shop, $conversation, $contact, $connection, $body);
         // COD confirmation replies (YES / NO) — item 30.
-        app(CodKeywords::class)->apply($shop, $conversation, $contact, $connection, $body);
+        $codHandled = app(CodKeywords::class)->apply($shop, $conversation, $contact, $connection, $body);
 
-        // Hook point: AI auto-replies (Phase 5).
+        // AI auto-reply (item 42 stage 2) — only when a keyword didn't already
+        // answer and the cheap eligibility guards pass. The queued job re-checks
+        // everything and does the sending; the webhook just decides to enqueue.
+        if (! $consentHandled && ! $codHandled
+            && app(AutoReplyPolicy::class)->shouldConsider($conversation, $connection, $stored)) {
+            AutoReplyToConversation::dispatch($conversation->id, $stored->id);
+        }
     }
 
     /**

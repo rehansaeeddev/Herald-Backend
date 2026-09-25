@@ -39,7 +39,7 @@ class ReplySuggester
      * unreachable, or gives an unusable answer, the result is a handoff so the
      * caller degrades to "a human answers" rather than failing.
      */
-    public function suggest(Conversation $conversation): SuggestionResult
+    public function suggest(Conversation $conversation, ?float $minConfidence = null): SuggestionResult
     {
         if (! $this->ai->configured()) {
             return SuggestionResult::handoff('provider_error');
@@ -61,7 +61,7 @@ class ReplySuggester
 
         // Business rule (lives here, not in the DTO): below the confidence floor
         // a human takes over. Keep the draft so staff can still use/edit it.
-        $min = (float) config('ai.suggest.min_confidence', 0.6);
+        $min = $minConfidence ?? (float) config('ai.suggest.min_confidence', 0.6);
         if (! $suggestion->handoff && $suggestion->confidence < $min) {
             // Keep the model's own reason code (already normalised); fall back to a
             // generic escalation code if it gave none. Never invent free text.

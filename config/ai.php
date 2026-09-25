@@ -65,4 +65,22 @@ return [
         'max_message_chars' => (int) env('AI_SUGGEST_MAX_MESSAGE_CHARS', 500),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Offline auto-reply (item 42 stage 2)
+    |--------------------------------------------------------------------------
+    */
+
+    'auto' => [
+        // If a human agent replied within this many minutes, the bot stays out.
+        'human_active_minutes' => (int) env('AI_AUTO_HUMAN_ACTIVE_MINUTES', 10),
+        // The merchant's named confidence level → the numeric floor below which
+        // the bot hands off instead of sending (never shown in the UI).
+        'confidence_thresholds' => [
+            'cautious' => 0.75,
+            'balanced' => 0.6,
+            'confident' => 0.45,
+        ],
+    ],
+
 ];

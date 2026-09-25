@@ -243,6 +243,9 @@ class Inbox
                 'conversation_id' => $conversation->id,
                 'client_message_id' => $clientMessageId,
                 'direction' => 'outbound',
+                // AI auto-replies pass from_bot so they render with a Bot badge and
+                // count toward the assistant's rate caps.
+                'from_bot' => (bool) ($input['from_bot'] ?? false),
                 'type' => $messageType,
                 'body' => $body,
                 'template_name' => $templateName,
