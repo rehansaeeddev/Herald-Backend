@@ -28,7 +28,10 @@ return [
 
     'api_version' => env('SHOPIFY_API_VERSION', '2026-07'),
 
-    'scopes' => env('SHOPIFY_SCOPES', 'read_customers,read_orders'),
+    // read_products + read_inventory let the AI assistant answer live price and
+    // stock questions from the catalog (grounded, never invented). A scope change
+    // requires merchants to re-consent — handled by the app/scopes_update webhook.
+    'scopes' => env('SHOPIFY_SCOPES', 'read_customers,read_orders,read_products,read_inventory'),
 
     /*
     |--------------------------------------------------------------------------
