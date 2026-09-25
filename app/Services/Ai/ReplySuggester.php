@@ -6,6 +6,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\Order;
 use App\Services\Ai\Exceptions\AiException;
+use App\Services\Shopify\ProductLookup;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -32,7 +33,10 @@ class ReplySuggester
         'financial_status', 'fulfillment_status', 'is_cod', 'cod_status', 'processed_at',
     ];
 
-    public function __construct(private readonly ChatClient $ai) {}
+    public function __construct(
+        private readonly ChatClient $ai,
+        private readonly ProductLookup $products,
+    ) {}
 
     /**
      * Suggest a reply for a conversation. Never throws: if the AI is off,
@@ -102,6 +106,9 @@ class ReplySuggester
         - Greet and acknowledge the shopper.
         - Answer anything stated in the STORE FAQ / KNOWLEDGE.
         - State this shopper's own order or cart facts from the CUSTOMER DATA.
+        - State a product's price and stock ONLY from the PRODUCTS (LIVE CATALOG)
+          block. If the product the shopper means is not in that block, hand off
+          (reason=missing_fact) — never guess a price or a stock level.
         - When the request is understandable but ambiguous (e.g. which order they
           mean), ask ONE short clarifying question. A clarifying question is a
           normal reply (handoff=false), NOT a handoff. Ask at most one per
@@ -119,10 +126,12 @@ class ReplySuggester
         1. The STORE FAQ / KNOWLEDGE block (facts the merchant provided).
         2. The CUSTOMER DATA and TRANSCRIPT (this shopper's own orders, cart, and
            messages).
+        3. The PRODUCTS (LIVE CATALOG) block (current price + stock for products
+           matched to the shopper's message).
         Use ONLY these. Never rely on outside knowledge, assumptions, or examples.
 
-        NEVER state or imply — unless that exact fact is in the FAQ or CUSTOMER
-        DATA:
+        NEVER state or imply — unless that exact fact is in the FAQ, CUSTOMER DATA,
+        or PRODUCTS (LIVE CATALOG) block:
         - prices, stock or availability, delivery or dispatch dates or times,
         - refunds, returns, exchanges, cancellations, discounts or coupon codes,
         - any promise about what the store will do,
@@ -221,6 +230,10 @@ class ReplySuggester
             $lines[] = 'Recent orders: none on record.';
         }
 
+        foreach ($this->productLines($conversation) as $line) {
+            $lines[] = $line;
+        }
+
         $lines[] = 'Reply window: '.($conversation->window_open
             ? 'open (a free-form reply can be sent now).'
             : 'closed (only an approved template can be sent — say so if the reply cannot go now).');
@@ -235,6 +248,71 @@ class ReplySuggester
         $lines[] = 'Draft the store\'s next reply as the JSON object described above.';
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * The PRODUCTS (LIVE CATALOG) block: catalog matches for the shopper's latest
+     * message, so the assistant can quote real price + stock. Fails soft — an
+     * empty result (feature off, no scope, no match, or a Shopify error) renders
+     * a "none found" line, which the prompt treats as "do not state price/stock".
+     *
+     * @return list<string>
+     */
+    private function productLines(Conversation $conversation): array
+    {
+        if (! (bool) config('ai.products.enabled', true) || $conversation->shop === null) {
+            return [];
+        }
+
+        $query = $this->latestInboundText($conversation);
+        if ($query === '') {
+            return [];
+        }
+
+        $products = $this->products->search($conversation->shop, $query);
+
+        $lines = [''];
+        $lines[] = "PRODUCTS (LIVE CATALOG — matched to the shopper's latest message; price/stock are current):";
+
+        if ($products === []) {
+            $lines[] = '(no matching products found — do not state any price or stock)';
+
+            return $lines;
+        }
+
+        foreach ($products as $product) {
+            $currency = trim((string) ($product['currency'] ?? ''));
+            foreach ($product['variants'] as $variant) {
+                $stock = $variant['in_stock']
+                    ? ($variant['quantity'] !== null ? $variant['quantity'].' in stock' : 'in stock')
+                    : 'out of stock';
+                // Hide Shopify's placeholder single-variant title.
+                $variantLabel = ($variant['title'] !== '' && $variant['title'] !== 'Default Title')
+                    ? ' ('.$variant['title'].')'
+                    : '';
+                $lines[] = sprintf(
+                    '- %s%s: %s %s, %s',
+                    $product['title'],
+                    $variantLabel,
+                    $variant['price'],
+                    $currency,
+                    $stock,
+                );
+            }
+        }
+
+        return $lines;
+    }
+
+    /** The shopper's most recent inbound text — the query for the catalog search. */
+    private function latestInboundText(Conversation $conversation): string
+    {
+        $message = $conversation->messages()
+            ->where('direction', 'inbound')
+            ->latest('id')
+            ->first();
+
+        return trim((string) ($message->body ?? ''));
     }
 
     /** The customer's most recent orders (matched by wa_id or Shopify customer id). */

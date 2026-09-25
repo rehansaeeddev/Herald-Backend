@@ -299,4 +299,53 @@ class ReplySuggesterTest extends TestCase
                 && ! str_contains($user, '+15550001111');
         });
     }
+
+    public function test_it_grounds_price_and_stock_from_the_live_catalog(): void
+    {
+        config(['shopify.api_version' => '2026-07']);
+
+        $shop = Shop::factory()->create([
+            'scopes' => 'read_customers,read_orders,read_products,read_inventory',
+            'access_token' => 'shpat_x',
+            'access_token_expires_at' => now()->addHour(),
+        ]);
+        $contact = Contact::factory()->create(['shop_id' => $shop->id, 'wa_id' => '923000000001', 'name' => 'Sara']);
+        $conversation = Conversation::factory()->create([
+            'shop_id' => $shop->id, 'contact_id' => $contact->id,
+            'window_expires_at' => now()->addHour(), 'last_message_at' => now(),
+        ]);
+        $shop->messages()->create([
+            'conversation_id' => $conversation->id, 'direction' => 'inbound', 'type' => 'text',
+            'body' => 'do you have the blue hoodie in stock?', 'status' => 'received', 'sent_at' => now(),
+        ]);
+
+        Http::fake([
+            '*graphql.json' => Http::response(['data' => [
+                'shop' => ['currencyCode' => 'PKR'],
+                'products' => ['edges' => [['node' => [
+                    'title' => 'Blue Hoodie', 'status' => 'ACTIVE',
+                    'variants' => ['edges' => [['node' => ['title' => 'M', 'price' => '2999.00', 'inventoryQuantity' => 3, 'inventoryPolicy' => 'DENY']]]],
+                ]]]],
+            ]]),
+            self::CHAT => Http::response([
+                'model' => 'x',
+                'choices' => [['message' => ['content' => json_encode(['reply' => 'Yes — the Blue Hoodie (M) is 2999 PKR, 3 in stock.', 'confidence' => 0.9, 'handoff' => false, 'reason' => ''])], 'finish_reason' => 'stop']],
+                'usage' => ['prompt_tokens' => 1, 'completion_tokens' => 1],
+            ]),
+        ]);
+
+        $result = app(ReplySuggester::class)->suggest($conversation);
+
+        $this->assertFalse($result->handoff);
+        // The live catalog facts were injected into the model's prompt.
+        Http::assertSent(function ($request) {
+            if (! str_contains($request->url(), 'chat/completions')) {
+                return false;
+            }
+            $user = $this->userContent($request);
+
+            return str_contains($user, 'PRODUCTS (LIVE CATALOG')
+                && str_contains($user, 'Blue Hoodie (M): 2999.00 PKR, 3 in stock');
+        });
+    }
 }

@@ -67,6 +67,25 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Live catalog grounding (price / stock answers)
+    |--------------------------------------------------------------------------
+    | On each reply the assistant searches the shop's catalog with the shopper's
+    | latest message and injects the matches as allowed facts, so it can answer
+    | price/stock from real data. Needs the read_products + read_inventory scopes;
+    | without them the lookup returns nothing and the assistant hands off.
+    */
+
+    'products' => [
+        'enabled' => (bool) env('AI_PRODUCTS_ENABLED', true),
+        // How many matching products / variants-per-product to inject.
+        'max_products' => (int) env('AI_PRODUCTS_MAX', 4),
+        'max_variants' => (int) env('AI_PRODUCTS_MAX_VARIANTS', 5),
+        // Cache a query's results this long (seconds) to bound Shopify API calls.
+        'cache_ttl' => (int) env('AI_PRODUCTS_CACHE_TTL', 300),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Offline auto-reply (item 42 stage 2)
     |--------------------------------------------------------------------------
     */
