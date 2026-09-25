@@ -58,12 +58,13 @@ class SuggestReplyTest extends TestCase
 
     public function test_it_returns_a_suggestion(): void
     {
-        $this->fakeChat(json_encode(['reply' => 'It ships tomorrow.', 'confidence' => 0.9, 'handoff' => false, 'reason' => 'Known.']));
+        $this->fakeChat(json_encode(['reply' => 'It ships tomorrow.', 'confidence' => 0.9, 'handoff' => false, 'reason' => '']));
 
         $this->withToken($this->sessionToken())
             ->postJson($this->suggestUrl($this->conversation()))
             ->assertOk()
-            ->assertJson(['reply' => 'It ships tomorrow.', 'confidence' => 0.9, 'handoff' => false, 'reason' => 'Known.']);
+            // reason is a code, empty on a normal reply → null in the payload.
+            ->assertJson(['reply' => 'It ships tomorrow.', 'confidence' => 0.9, 'handoff' => false, 'reason' => null]);
     }
 
     public function test_another_shops_conversation_is_404(): void

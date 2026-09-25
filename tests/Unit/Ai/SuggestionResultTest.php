@@ -16,7 +16,8 @@ class SuggestionResultTest extends TestCase
         $this->assertSame('Your order ships tomorrow.', $result->reply); // trimmed
         $this->assertSame(0.82, $result->confidence);
         $this->assertFalse($result->handoff);
-        $this->assertSame('Order status is known.', $result->reason);
+        // A normal reply carries no reason code; free text is dropped, never stored.
+        $this->assertNull($result->reason);
     }
 
     public function test_invalid_json_becomes_a_handoff(): void
@@ -26,7 +27,7 @@ class SuggestionResultTest extends TestCase
         $this->assertSame('', $result->reply);
         $this->assertSame(0.0, $result->confidence);
         $this->assertTrue($result->handoff);
-        $this->assertNotNull($result->reason);
+        $this->assertSame('provider_error', $result->reason);
     }
 
     public function test_json_that_is_not_an_object_becomes_a_handoff(): void
@@ -72,11 +73,32 @@ class SuggestionResultTest extends TestCase
 
     public function test_handoff_factory_builds_a_no_draft_result(): void
     {
-        $result = SuggestionResult::handoff('AI is unavailable.');
+        $result = SuggestionResult::handoff('provider_error');
 
         $this->assertSame('', $result->reply);
         $this->assertSame(0.0, $result->confidence);
         $this->assertTrue($result->handoff);
-        $this->assertSame('AI is unavailable.', $result->reason);
+        $this->assertSame('provider_error', $result->reason);
+    }
+
+    public function test_reason_is_coerced_to_a_known_code_and_never_free_text(): void
+    {
+        // A valid code is kept.
+        $this->assertSame('forbidden_topic', SuggestionResult::fromModelJson('{"handoff": true, "reason": "forbidden_topic"}')->reason);
+
+        // Free text (which would carry the shopper's words) is DROPPED, not stored —
+        // a handoff falls back to the safe default code instead.
+        $leaky = SuggestionResult::fromModelJson('{"handoff": true, "reason": "customer demanded a 50% discount code"}');
+        $this->assertSame('escalation', $leaky->reason);
+        $this->assertStringNotContainsString('discount', (string) $leaky->reason);
+
+        // An unknown code on a handoff → safe default.
+        $this->assertSame('escalation', SuggestionResult::fromModelJson('{"handoff": true, "reason": "banana"}')->reason);
+
+        // Anything unrecognised on a NON-handoff → null (no reason needed).
+        $this->assertNull(SuggestionResult::fromModelJson('{"handoff": false, "reason": "whatever the model said"}')->reason);
+
+        // The factory coerces too.
+        $this->assertSame('escalation', SuggestionResult::handoff('not a real code')->reason);
     }
 }

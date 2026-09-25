@@ -147,6 +147,27 @@ class ReplySuggesterTest extends TestCase
         });
     }
 
+    public function test_the_system_prompt_states_what_is_allowed_and_the_reason_codes(): void
+    {
+        $this->fakeChat(json_encode(['reply' => 'ok', 'confidence' => 0.9, 'handoff' => false]));
+
+        app(ReplySuggester::class)->suggest($this->conversation());
+
+        Http::assertSent(function ($request) {
+            $system = (string) collect($request->data()['messages'])->firstWhere('role', 'system')['content'];
+
+            return str_contains($system, 'WHAT YOU MAY DO')             // not only prohibitions
+                && str_contains($system, 'clarifying question')          // one clarifying question allowed
+                && str_contains($system, 'talk to a person')             // always-handoff on human request
+                && str_contains($system, 'card numbers')                 // never ask for sensitive details
+                && str_contains($system, 'tracking link')                // never invent a link
+                && str_contains($system, 'whether you are a bot')        // never pretend to be human
+                && str_contains($system, 'Plain text for WhatsApp')      // reply shape
+                && str_contains($system, 'WEAKEST')                      // confidence calibration
+                && Str::containsAll($system, ['human_requested', 'injection_attempt', 'provider_error']); // reason codes
+        });
+    }
+
     public function test_the_faq_is_injected_and_labelled_facts_only(): void
     {
         $shop = Shop::factory()->create();
