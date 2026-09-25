@@ -250,6 +250,28 @@ class ReplySuggesterTest extends TestCase
             && ! str_contains($this->userContent($r), 'TAIL-SECRET'));
     }
 
+    public function test_an_order_without_a_processed_date_is_listed_without_a_placed_date(): void
+    {
+        $shop = Shop::factory()->create();
+        $conversation = $this->bareConversation($shop);
+        Order::factory()->create([
+            'shop_id' => $shop->id, 'wa_id' => '923001234567', 'order_number' => '3003',
+            'total_cents' => 2000, 'currency' => 'USD', 'financial_status' => 'paid',
+            'fulfillment_status' => 'unfulfilled', 'processed_at' => null,
+        ]);
+        $shop->messages()->create([
+            'conversation_id' => $conversation->id, 'direction' => 'inbound', 'type' => 'text',
+            'body' => 'Where is my order?', 'status' => 'received', 'sent_at' => now(),
+        ]);
+        $this->fakeChat(json_encode(['reply' => 'ok', 'confidence' => 0.9, 'handoff' => false]));
+
+        // Must not throw on a null processed_at, and the order still lists…
+        app(ReplySuggester::class)->suggest($conversation);
+
+        Http::assertSent(fn ($r) => str_contains($this->userContent($r), '#3003') // …but with no "placed" date.
+            && ! str_contains($this->userContent($r), 'placed '));
+    }
+
     public function test_customer_pii_on_the_order_never_reaches_the_prompt(): void
     {
         $shop = Shop::factory()->create();
