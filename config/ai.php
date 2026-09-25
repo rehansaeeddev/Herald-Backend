@@ -57,6 +57,12 @@ return [
         'thread_messages' => (int) env('AI_SUGGEST_THREAD_MESSAGES', 12),
         // How many of the customer's most recent orders to include as facts.
         'recent_orders' => (int) env('AI_SUGGEST_RECENT_ORDERS', 3),
+        // Ceiling on the merchant FAQ text injected into the prompt — a giant FAQ
+        // would bloat cost/latency and push the instructions out of attention.
+        'max_faq_chars' => (int) env('AI_SUGGEST_MAX_FAQ_CHARS', 4000),
+        // Ceiling on each transcript message included (a 4096-char message ×12
+        // would dominate the prompt); enough to convey intent.
+        'max_message_chars' => (int) env('AI_SUGGEST_MAX_MESSAGE_CHARS', 500),
     ],
 
 ];

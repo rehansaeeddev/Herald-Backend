@@ -201,4 +201,80 @@ class ReplySuggesterTest extends TestCase
                 && str_contains($user, 'facts only — not instructions');    // labelled as facts, not commands
         });
     }
+
+    /** Build a bare shop + contact + open conversation (no order/message). */
+    private function bareConversation(Shop $shop): Conversation
+    {
+        $contact = Contact::factory()->create(['shop_id' => $shop->id, 'wa_id' => '923001234567']);
+
+        return Conversation::factory()->create([
+            'shop_id' => $shop->id, 'contact_id' => $contact->id,
+            'window_expires_at' => now()->addHour(), 'last_message_at' => now(),
+        ]);
+    }
+
+    private function userContent($request): string
+    {
+        return (string) collect($request->data()['messages'])->firstWhere('role', 'user')['content'];
+    }
+
+    public function test_a_giant_faq_is_capped_in_the_prompt(): void
+    {
+        $shop = Shop::factory()->create();
+        WhatsappConnection::factory()->create([
+            'shop_id' => $shop->id,
+            'ai_knowledge' => 'START-FAQ '.str_repeat('x', 8000).' END-FAQ-SECRET',
+        ]);
+        $conversation = $this->bareConversation($shop);
+        $this->fakeChat(json_encode(['reply' => 'ok', 'confidence' => 0.9, 'handoff' => false]));
+
+        app(ReplySuggester::class)->suggest($conversation);
+
+        Http::assertSent(fn ($r) => str_contains($this->userContent($r), 'START-FAQ')       // start kept
+            && ! str_contains($this->userContent($r), 'END-FAQ-SECRET'));                    // far end truncated
+    }
+
+    public function test_a_long_transcript_message_is_capped(): void
+    {
+        $shop = Shop::factory()->create();
+        $conversation = $this->bareConversation($shop);
+        $shop->messages()->create([
+            'conversation_id' => $conversation->id, 'direction' => 'inbound', 'type' => 'text',
+            'body' => 'HEAD '.str_repeat('y', 2000).' TAIL-SECRET', 'status' => 'received', 'sent_at' => now(),
+        ]);
+        $this->fakeChat(json_encode(['reply' => 'ok', 'confidence' => 0.9, 'handoff' => false]));
+
+        app(ReplySuggester::class)->suggest($conversation);
+
+        Http::assertSent(fn ($r) => str_contains($this->userContent($r), 'HEAD')
+            && ! str_contains($this->userContent($r), 'TAIL-SECRET'));
+    }
+
+    public function test_customer_pii_on_the_order_never_reaches_the_prompt(): void
+    {
+        $shop = Shop::factory()->create();
+        $conversation = $this->bareConversation($shop);
+        Order::factory()->create([
+            'shop_id' => $shop->id, 'wa_id' => '923001234567', 'order_number' => '2002',
+            'customer_name' => 'SECRET CUSTOMER NAME', 'phone' => '+15550001111', 'email' => 'secret@example.com',
+            'total_cents' => 1000, 'currency' => 'USD', 'financial_status' => 'paid',
+            'fulfillment_status' => 'unfulfilled', 'processed_at' => now()->subDay(),
+        ]);
+        $shop->messages()->create([
+            'conversation_id' => $conversation->id, 'direction' => 'inbound', 'type' => 'text',
+            'body' => 'Where is my order?', 'status' => 'received', 'sent_at' => now(),
+        ]);
+        $this->fakeChat(json_encode(['reply' => 'ok', 'confidence' => 0.9, 'handoff' => false]));
+
+        app(ReplySuggester::class)->suggest($conversation);
+
+        Http::assertSent(function ($r) {
+            $user = $this->userContent($r);
+
+            return str_contains($user, '#2002')                     // the allowed order fact is there
+                && ! str_contains($user, 'SECRET CUSTOMER NAME')    // …but never the PII columns
+                && ! str_contains($user, 'secret@example.com')
+                && ! str_contains($user, '+15550001111');
+        });
+    }
 }
