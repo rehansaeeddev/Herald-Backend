@@ -1,0 +1,131 @@
+<?php
+
+namespace Tests\Feature\Ai;
+
+use App\Models\Contact;
+use App\Models\Conversation;
+use App\Models\Order;
+use App\Models\Shop;
+use App\Services\Ai\ReplySuggester;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class ReplySuggesterTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const CHAT = 'https://api.groq.com/openai/v1/chat/completions';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // A configured AI (base_url + model already have defaults).
+        config(['ai.api_key' => 'test-key']);
+    }
+
+    private function conversation(): Conversation
+    {
+        $shop = Shop::factory()->create();
+        $contact = Contact::factory()->create([
+            'shop_id' => $shop->id, 'wa_id' => '923001234567', 'name' => 'Ali',
+            'orders_count' => 2, 'consent_status' => 'subscribed',
+        ]);
+        $conversation = Conversation::factory()->create([
+            'shop_id' => $shop->id, 'contact_id' => $contact->id,
+            'window_expires_at' => now()->addHour(), 'last_message_at' => now(),
+        ]);
+        Order::factory()->create([
+            'shop_id' => $shop->id, 'wa_id' => '923001234567', 'order_number' => '1001',
+            'total_cents' => 5000, 'currency' => 'USD', 'financial_status' => 'paid',
+            'fulfillment_status' => 'unfulfilled', 'processed_at' => now()->subDay(),
+        ]);
+        $shop->messages()->create([
+            'conversation_id' => $conversation->id, 'direction' => 'inbound', 'type' => 'text',
+            'body' => 'Where is my order?', 'status' => 'received', 'sent_at' => now(),
+        ]);
+
+        return $conversation;
+    }
+
+    /** Fake the provider returning a chat completion whose content is $content. */
+    private function fakeChat(string $content): void
+    {
+        Http::fake([self::CHAT => Http::response([
+            'model' => 'llama-3.3-70b-versatile',
+            'choices' => [['message' => ['content' => $content], 'finish_reason' => 'stop']],
+            'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 5],
+        ])]);
+    }
+
+    public function test_it_returns_a_grounded_suggestion(): void
+    {
+        $this->fakeChat(json_encode(['reply' => 'It ships tomorrow.', 'confidence' => 0.9, 'handoff' => false, 'reason' => 'Order status known.']));
+
+        $result = app(ReplySuggester::class)->suggest($this->conversation());
+
+        $this->assertSame('It ships tomorrow.', $result->reply);
+        $this->assertSame(0.9, $result->confidence);
+        $this->assertFalse($result->handoff);
+    }
+
+    public function test_it_hands_off_without_calling_the_provider_when_not_configured(): void
+    {
+        config(['ai.api_key' => null]);
+        Http::preventStrayRequests();
+
+        $result = app(ReplySuggester::class)->suggest($this->conversation());
+
+        $this->assertTrue($result->handoff);
+        $this->assertSame('', $result->reply);
+        Http::assertNothingSent();
+    }
+
+    public function test_low_confidence_is_forced_to_handoff_but_keeps_the_draft(): void
+    {
+        $this->fakeChat(json_encode(['reply' => 'Maybe next week?', 'confidence' => 0.3, 'handoff' => false]));
+
+        $result = app(ReplySuggester::class)->suggest($this->conversation());
+
+        $this->assertTrue($result->handoff);            // below the 0.6 floor
+        $this->assertSame('Maybe next week?', $result->reply); // draft preserved for staff
+        $this->assertSame(0.3, $result->confidence);
+    }
+
+    public function test_a_provider_error_degrades_to_a_handoff(): void
+    {
+        Http::fake([self::CHAT => Http::response([], 500)]);
+
+        $result = app(ReplySuggester::class)->suggest($this->conversation());
+
+        $this->assertTrue($result->handoff);
+        $this->assertSame('', $result->reply);
+    }
+
+    public function test_unusable_model_json_is_a_handoff(): void
+    {
+        $this->fakeChat('sorry, I cannot do that'); // not JSON
+
+        $result = app(ReplySuggester::class)->suggest($this->conversation());
+
+        $this->assertTrue($result->handoff);
+    }
+
+    public function test_the_prompt_injects_the_customers_facts(): void
+    {
+        $this->fakeChat(json_encode(['reply' => 'ok', 'confidence' => 0.9, 'handoff' => false]));
+
+        app(ReplySuggester::class)->suggest($this->conversation());
+
+        Http::assertSent(function ($request) {
+            $messages = collect($request->data()['messages']);
+            $user = (string) $messages->firstWhere('role', 'user')['content'];
+
+            // Context-injection: the order number, customer name and transcript
+            // are all in the prompt the model receives.
+            return str_contains($user, '#1001')
+                && str_contains($user, 'Ali')
+                && str_contains($user, 'Where is my order?');
+        });
+    }
+}

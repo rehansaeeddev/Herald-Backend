@@ -37,4 +37,24 @@ return [
 
     'max_tokens' => (int) env('AI_MAX_TOKENS', 512),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Suggested replies (Inbox) — item 42
+    |--------------------------------------------------------------------------
+    |
+    | Grounding is by context-injection (facts go straight into the prompt), so
+    | these bound how much context we send and when a draft is trustworthy
+    | enough to offer without flagging a human handoff.
+    |
+    */
+
+    'suggest' => [
+        // Below this the draft is kept but the result is flagged for a human.
+        'min_confidence' => (float) env('AI_SUGGEST_MIN_CONFIDENCE', 0.6),
+        // How many of the most recent thread messages to include as transcript.
+        'thread_messages' => (int) env('AI_SUGGEST_THREAD_MESSAGES', 12),
+        // How many of the customer's most recent orders to include as facts.
+        'recent_orders' => (int) env('AI_SUGGEST_RECENT_ORDERS', 3),
+    ],
+
 ];
