@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\TemplateStatus;
+use App\Models\Conversation;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
 use App\Services\Ai\AutoReplyPolicy;
@@ -139,19 +140,30 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             ['last_message_at' => $sentAt],
         );
 
-        [$type, $body, $mediaId, $mediaMime] = $this->parseContent($message);
+        // A reaction isn't a message of its own — attach the emoji to the message
+        // it targets (item 55) rather than storing a blank standalone row.
+        if ((string) ($message['type'] ?? '') === 'reaction') {
+            $this->handleReaction($shop, $conversation, $message, $sentAt);
+
+            return;
+        }
+
+        $parsed = $this->parseContent($message);
+        $mediaId = $parsed['media_id'];
 
         $stored = $shop->messages()->create([
             'conversation_id' => $conversation->id,
             'wa_message_id' => $wamid,
             'direction' => 'inbound',
-            'type' => $type,
-            'body' => $body,
+            'type' => $parsed['type'],
+            'body' => $parsed['body'],
             'media_id' => $mediaId,
-            'media_type' => $mediaId !== null ? $type : null,
-            'media_mime' => $mediaMime,
+            'media_type' => $mediaId !== null ? $parsed['type'] : null,
+            'media_mime' => $parsed['media_mime'],
             // Media is archived from Meta before it ages out (item 53).
             'media_status' => $mediaId !== null ? 'pending' : null,
+            'is_voice' => $parsed['is_voice'],
+            'media_filename' => $parsed['media_filename'],
             'status' => 'received',
             'sent_at' => $sentAt,
         ]);
@@ -166,15 +178,15 @@ class ProcessWhatsAppWebhook implements ShouldQueue
             'status' => 'open',
             'unread' => true,
             'last_message_at' => $sentAt,
-            'last_message_preview' => $this->preview($type, $body),
+            'last_message_preview' => $this->preview($parsed['type'], $parsed['body']),
             // The 24-hour customer-service window re-opens on each inbound message.
             'window_expires_at' => $sentAt->copy()->addDay(),
         ])->save();
 
         // Opt-out/opt-in keywords (STOP / UNSUBSCRIBE / START …) — item 25.
-        $consentHandled = app(ConsentKeywords::class)->apply($shop, $conversation, $contact, $connection, $body);
+        $consentHandled = app(ConsentKeywords::class)->apply($shop, $conversation, $contact, $connection, $parsed['body']);
         // COD confirmation replies (YES / NO) — item 30.
-        $codHandled = app(CodKeywords::class)->apply($shop, $conversation, $contact, $connection, $body);
+        $codHandled = app(CodKeywords::class)->apply($shop, $conversation, $contact, $connection, $parsed['body']);
 
         // AI auto-reply (item 42 stage 2) — only when a keyword didn't already
         // answer and the cheap eligibility guards pass. The queued job re-checks
@@ -286,34 +298,83 @@ class ProcessWhatsAppWebhook implements ShouldQueue
     }
 
     /**
+     * Attach a customer's reaction to the message it targets rather than storing
+     * a blank standalone row (item 55). An empty emoji means the reaction was
+     * removed. A reaction to a message we never stored is logged (ids-only) and
+     * dropped — there's nothing to attach it to.
+     *
      * @param  array<string, mixed>  $message
-     * @return array{0: string, 1: ?string, 2: ?string, 3: ?string} [type, body, mediaId, mediaMime]
+     */
+    private function handleReaction(Shop $shop, Conversation $conversation, array $message, Carbon $sentAt): void
+    {
+        $targetWamid = (string) data_get($message, 'reaction.message_id', '');
+        if ($targetWamid === '') {
+            return;
+        }
+
+        $target = $shop->messages()->where('wa_message_id', $targetWamid)->first();
+        if ($target === null) {
+            Log::info('WhatsApp reaction for an unknown message, dropped.', ['wa_message_id' => $targetWamid]);
+
+            return;
+        }
+
+        $emoji = (string) data_get($message, 'reaction.emoji', '');
+        $target->forceFill(['reaction_emoji' => $emoji !== '' ? $emoji : null])->save();
+
+        // A reaction is customer activity: it reopens the 24-hour window and
+        // marks the thread unread so the agent sees it.
+        $conversation->forceFill([
+            'status' => 'open',
+            'unread' => true,
+            'last_message_at' => $sentAt,
+            'last_message_preview' => $emoji !== '' ? 'Reacted '.$emoji : 'Removed a reaction',
+            'window_expires_at' => $sentAt->copy()->addDay(),
+        ])->save();
+    }
+
+    /**
+     * @param  array<string, mixed>  $message
+     * @return array{type: string, body: ?string, media_id: ?string, media_mime: ?string, is_voice: bool, media_filename: ?string}
      */
     private function parseContent(array $message): array
     {
         $type = (string) ($message['type'] ?? 'text');
 
+        $parsed = [
+            'type' => $type,
+            'body' => null,
+            'media_id' => null,
+            'media_mime' => null,
+            'is_voice' => false,
+            'media_filename' => null,
+        ];
+
         if ($type === 'text') {
-            return ['text', data_get($message, 'text.body'), null, null];
+            $parsed['body'] = data_get($message, 'text.body');
+
+            return $parsed;
         }
 
         if (in_array($type, ['image', 'video', 'audio', 'document', 'sticker'], true)) {
-            return [
-                $type,
-                data_get($message, "{$type}.caption"),
-                data_get($message, "{$type}.id"),
-                data_get($message, "{$type}.mime_type"),
-            ];
+            $parsed['body'] = data_get($message, "{$type}.caption");
+            $parsed['media_id'] = data_get($message, "{$type}.id");
+            $parsed['media_mime'] = data_get($message, "{$type}.mime_type");
+            // A voice note vs an uploaded audio file — Meta flags it on the audio.
+            $parsed['is_voice'] = $type === 'audio' && (bool) data_get($message, 'audio.voice', false);
+            $parsed['media_filename'] = $type === 'document' ? data_get($message, 'document.filename') : null;
+
+            return $parsed;
         }
 
         // interactive / button / location / … — keep the type, best-effort body.
         // Covers template quick-reply buttons and both interactive reply kinds so
         // a tapped "Stop promotions" reaches the keyword check (item 25).
-        $body = data_get($message, 'button.text')
+        $parsed['body'] = data_get($message, 'button.text')
             ?? data_get($message, 'interactive.list_reply.title')
             ?? data_get($message, 'interactive.button_reply.title');
 
-        return [$type, $body, null, null];
+        return $parsed;
     }
 
     private function preview(string $type, ?string $body): string

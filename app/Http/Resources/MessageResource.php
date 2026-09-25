@@ -32,6 +32,11 @@ class MessageResource extends JsonResource
             // null | pending | stored | unavailable (item 53) — lets the inbox
             // show "no longer available" honestly instead of a dead attachment.
             'media_status' => $this->media_status,
+            // Message-type fidelity (item 55): a voice note vs an uploaded audio
+            // file, a document's original filename, and a customer's reaction.
+            'is_voice' => (bool) $this->is_voice,
+            'media_filename' => $this->media_filename,
+            'reaction_emoji' => $this->reaction_emoji,
             'status' => $this->status,
             'error_reason' => $this->error_reason,
             'wa_message_id' => $this->wa_message_id,

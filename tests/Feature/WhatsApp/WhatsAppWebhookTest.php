@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\WhatsApp;
 
+use App\Jobs\ArchiveWhatsAppMedia;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -89,5 +91,134 @@ class WhatsAppWebhookTest extends TestCase
         $this->assertDatabaseHas('messages', [
             'shop_id' => $shop->id, 'wa_message_id' => 'wamid.A', 'direction' => 'inbound',
         ]);
+    }
+
+    /**
+     * Wrap a single inbound message in Meta's webhook envelope for the connected
+     * number, so each test only spells out the message it cares about.
+     *
+     * @param  array<string, mixed>  $message
+     * @return array<string, mixed>
+     */
+    private function inbound(array $message, string $waId = '923001112233'): array
+    {
+        return ['entry' => [['changes' => [['value' => [
+            'metadata' => ['phone_number_id' => 'PN'],
+            'contacts' => [['profile' => ['name' => 'Ali'], 'wa_id' => $waId]],
+            'messages' => [$message + ['from' => $waId, 'timestamp' => (string) now()->timestamp]],
+        ]]]]]];
+    }
+
+    private function connectedShop(): Shop
+    {
+        $shop = Shop::factory()->create();
+        WhatsappConnection::factory()->create([
+            'shop_id' => $shop->id, 'status' => 'connected', 'phone_number_id' => 'PN',
+        ]);
+
+        return $shop;
+    }
+
+    public function test_it_flags_a_voice_note(): void
+    {
+        // The archive download is exercised elsewhere; here we only care about parsing.
+        Bus::fake([ArchiveWhatsAppMedia::class]);
+        $shop = $this->connectedShop();
+
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.voice', 'type' => 'audio',
+            'audio' => ['id' => 'MEDIA_1', 'mime_type' => 'audio/ogg', 'voice' => true],
+        ]))->assertOk();
+
+        $this->assertDatabaseHas('messages', [
+            'wa_message_id' => 'wamid.voice', 'type' => 'audio', 'media_id' => 'MEDIA_1',
+            'is_voice' => true, 'media_status' => 'pending',
+        ]);
+        Bus::assertDispatched(ArchiveWhatsAppMedia::class);
+    }
+
+    public function test_an_uploaded_audio_file_is_not_a_voice_note(): void
+    {
+        Bus::fake([ArchiveWhatsAppMedia::class]);
+        $shop = $this->connectedShop();
+
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.mp3', 'type' => 'audio',
+            'audio' => ['id' => 'MEDIA_2', 'mime_type' => 'audio/mpeg'],
+        ]))->assertOk();
+
+        $this->assertDatabaseHas('messages', [
+            'wa_message_id' => 'wamid.mp3', 'type' => 'audio', 'is_voice' => false,
+        ]);
+    }
+
+    public function test_it_captures_a_document_filename(): void
+    {
+        Bus::fake([ArchiveWhatsAppMedia::class]);
+        $shop = $this->connectedShop();
+
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.doc', 'type' => 'document',
+            'document' => ['id' => 'MEDIA_3', 'mime_type' => 'application/pdf', 'filename' => 'invoice-42.pdf'],
+        ]))->assertOk();
+
+        $this->assertDatabaseHas('messages', [
+            'wa_message_id' => 'wamid.doc', 'type' => 'document',
+            'media_filename' => 'invoice-42.pdf', 'media_status' => 'pending',
+        ]);
+    }
+
+    public function test_a_reaction_is_attached_to_its_target_message(): void
+    {
+        $shop = $this->connectedShop();
+
+        // A prior message to react to.
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.target', 'type' => 'text', 'text' => ['body' => 'Order status?'],
+        ]))->assertOk();
+
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.react', 'type' => 'reaction',
+            'reaction' => ['message_id' => 'wamid.target', 'emoji' => '👍'],
+        ]))->assertOk();
+
+        // The emoji lands on the target — not as a standalone row.
+        $this->assertDatabaseHas('messages', ['wa_message_id' => 'wamid.target', 'reaction_emoji' => '👍']);
+        $this->assertDatabaseMissing('messages', ['type' => 'reaction']);
+        $this->assertDatabaseHas('conversations', ['last_message_preview' => 'Reacted 👍']);
+    }
+
+    public function test_a_removed_reaction_is_cleared(): void
+    {
+        $shop = $this->connectedShop();
+
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.target', 'type' => 'text', 'text' => ['body' => 'Hi'],
+        ]))->assertOk();
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.r1', 'type' => 'reaction',
+            'reaction' => ['message_id' => 'wamid.target', 'emoji' => '❤️'],
+        ]))->assertOk();
+        // Meta sends an empty emoji when the customer removes the reaction.
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.r2', 'type' => 'reaction',
+            'reaction' => ['message_id' => 'wamid.target', 'emoji' => ''],
+        ]))->assertOk();
+
+        $this->assertDatabaseHas('messages', ['wa_message_id' => 'wamid.target', 'reaction_emoji' => null]);
+    }
+
+    public function test_a_reaction_to_an_unknown_message_is_dropped(): void
+    {
+        $shop = $this->connectedShop();
+
+        $this->postSigned($this->inbound([
+            'id' => 'wamid.orphan', 'type' => 'reaction',
+            'reaction' => ['message_id' => 'wamid.never-seen', 'emoji' => '👍'],
+        ]))->assertOk();
+
+        // Nothing to attach to → no rows created at all.
+        $this->assertDatabaseMissing('messages', ['type' => 'reaction']);
+        $this->assertDatabaseCount('messages', 0);
     }
 }
