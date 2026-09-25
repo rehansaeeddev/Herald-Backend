@@ -122,7 +122,7 @@ Moving Herald onto one Laravel backend. Herald keeps only the UI.
 ## Phase 6 — Switch over & launch ⬜
 
 - [ ] **44.** Point `shopify.app.toml` at the Laravel server and run `shopify app deploy`
-- [ ] **45.** Delete the Node server code from Herald (`app/lib`, `prisma`, `shopify.server.ts`, webhook routes)
+- [x] **45.** Delete the Node server code from Herald — **obsolete: already done by the two-repo split.** The frontend repo is now a pure Vite SPA; verified there is no `prisma/`, `shopify.server.ts`, `server.js`, or `@remix-run`/`@shopify/shopify-app-remix` code left. ⚠️ The original file list is stale: `app/lib` is now the **SPA's own core** (`api.ts`, `responsive.ts`, `endpoints/`, `hooks/`) and must NOT be deleted. Laravel serves the app and owns all webhook routes.
 - [ ] **46.** Production setup: MySQL, Redis queue, HTTPS hosting, backups, monitoring
 - [x] **47.** Fix the API version in the toml: `2026-10` isn't a stable release until 1 October — aligned `shopify.app.toml` `[webhooks] api_version` down to `2026-07` (matches `config/shopify.php`); a drift guard (`tests/Feature/Shopify/ApiVersionAlignmentTest.php`) fails if the two diverge again. Bump both to `2026-10` once it's GA.
 - [ ] **48.** Get Shopify's approval for Protected Customer Data (needed to read customer phone numbers)
