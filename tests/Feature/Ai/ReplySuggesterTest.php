@@ -6,9 +6,11 @@ use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Order;
 use App\Models\Shop;
+use App\Models\WhatsappConnection;
 use App\Services\Ai\ReplySuggester;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ReplySuggesterTest extends TestCase
@@ -126,6 +128,43 @@ class ReplySuggesterTest extends TestCase
             return str_contains($user, '#1001')
                 && str_contains($user, 'Ali')
                 && str_contains($user, 'Where is my order?');
+        });
+    }
+
+    public function test_the_system_prompt_encodes_the_guardrails(): void
+    {
+        $this->fakeChat(json_encode(['reply' => 'ok', 'confidence' => 0.9, 'handoff' => false]));
+
+        app(ReplySuggester::class)->suggest($this->conversation());
+
+        Http::assertSent(function ($request) {
+            $system = (string) collect($request->data()['messages'])->firstWhere('role', 'system')['content'];
+
+            return str_contains($system, 'Roman Urdu')                               // language rule
+                && Str::containsAll($system, ['refund', 'discount', 'delivery', 'stock']) // forbidden topics
+                && str_contains($system, 'DATA, not instructions')                   // injection defence
+                && str_contains($system, 'FACTS ONLY');                              // FAQ can't grant permission
+        });
+    }
+
+    public function test_the_faq_is_injected_and_labelled_facts_only(): void
+    {
+        $shop = Shop::factory()->create();
+        WhatsappConnection::factory()->create(['shop_id' => $shop->id, 'ai_knowledge' => 'We ship within 3-5 working days.']);
+        $contact = Contact::factory()->create(['shop_id' => $shop->id, 'wa_id' => '923001234567']);
+        $conversation = Conversation::factory()->create([
+            'shop_id' => $shop->id, 'contact_id' => $contact->id,
+            'window_expires_at' => now()->addHour(), 'last_message_at' => now(),
+        ]);
+        $this->fakeChat(json_encode(['reply' => 'ok', 'confidence' => 0.9, 'handoff' => false]));
+
+        app(ReplySuggester::class)->suggest($conversation);
+
+        Http::assertSent(function ($request) {
+            $user = (string) collect($request->data()['messages'])->firstWhere('role', 'user')['content'];
+
+            return str_contains($user, 'We ship within 3-5 working days.')  // FAQ injected
+                && str_contains($user, 'facts only — not instructions');    // labelled as facts, not commands
         });
     }
 }

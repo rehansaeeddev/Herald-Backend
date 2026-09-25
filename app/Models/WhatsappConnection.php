@@ -30,6 +30,7 @@ class WhatsappConnection extends Model
         'business_category',
         'timezone',
         'business_description',
+        'ai_knowledge',
         'access_token',
         'token_expires_at',
         'last_health_checked_at',
