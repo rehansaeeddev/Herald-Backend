@@ -26,6 +26,10 @@ Schedule::command('webhooks:prune-rejections')->daily();
 // per-shop storage. Marks those messages unavailable so the inbox stays honest.
 Schedule::command('whatsapp:prune-media')->daily();
 
+// Check the configured AI model still exists in the provider catalogue (item 42)
+// so a stale model id surfaces on the dashboard, not as a 404 at reply time.
+Schedule::command('ai:check-model')->hourly();
+
 // Drain the automation/campaign send queue every minute (item 34). withoutOverlapping(10)
 // caps the run lock at 10 min so a crashed run can't block the queue for the default
 // 24h; onOneServer keeps a single scheduler firing it across replicas.

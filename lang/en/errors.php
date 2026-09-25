@@ -41,6 +41,9 @@ return [
     'invalid_media' => "That media file can't be sent.",
     'media_unavailable' => 'This file is no longer available from WhatsApp. WhatsApp only keeps media for a limited time, and this one has passed that.',
 
+    // AI assistant
+    'ai_model_unavailable' => "The AI model set for this store isn't available. Replies are being handed to your team until it's fixed.",
+
     // Settings — messaging policy
     'invalid_quiet_hours' => 'Quiet hours need a start and end time like 22:00-08:00. Enter both in 24-hour time, or leave it blank for no quiet hours.',
     'invalid_expiry' => 'Message expiry must be a whole number of hours between 1 and 72.',

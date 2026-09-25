@@ -2,15 +2,18 @@
 
 namespace App\Http\Controllers\Herald;
 
+use App\Console\Commands\CheckAiModel;
 use App\Enums\TemplateStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ActivityEventResource;
 use App\Models\Automation;
 use App\Models\Shop;
 use App\Models\WhatsappConnection;
+use App\Services\Ai\ChatClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
@@ -142,15 +145,47 @@ class DashboardController extends Controller
     {
         $shop = $this->shop($request);
 
-        return response()->json([
-            'rows' => [
-                $this->metaRow($shop),
-                $this->webhooksRow($shop),
-                $this->sendQueueRow($shop),
-                $this->templateDraftsRow($shop),
-                $this->accessTokenRow($shop),
-            ],
-        ]);
+        $rows = [
+            $this->metaRow($shop),
+            $this->webhooksRow($shop),
+            $this->sendQueueRow($shop),
+            $this->templateDraftsRow($shop),
+            $this->accessTokenRow($shop),
+        ];
+
+        // Only when the AI assistant is switched on for this deployment.
+        if ($aiRow = $this->aiModelRow()) {
+            $rows[] = $aiRow;
+        }
+
+        return response()->json(['rows' => $rows]);
+    }
+
+    /**
+     * AI assistant — reads the cached result of the model catalogue check
+     * (ai:check-model), never a live call. Absent when AI isn't configured.
+     *
+     * @return array<string, string>|null
+     */
+    private function aiModelRow(): ?array
+    {
+        if (! app(ChatClient::class)->configured()) {
+            return null;
+        }
+
+        $health = Cache::get(CheckAiModel::CACHE_KEY);
+
+        if (! is_array($health)) {
+            return $this->row('ai_model', 'AI assistant', 'Checking…', 'neutral');
+        }
+
+        $suffix = isset($health['checked_at'])
+            ? ' · checked '.Carbon::parse($health['checked_at'])->diffForHumans(['short' => true])
+            : '';
+
+        return ($health['ok'] ?? false)
+            ? $this->row('ai_model', 'AI assistant', 'Ready'.$suffix, 'success')
+            : $this->row('ai_model', 'AI assistant', __('errors.ai_model_unavailable'), 'critical');
     }
 
     // ---- metric builders ---------------------------------------------------

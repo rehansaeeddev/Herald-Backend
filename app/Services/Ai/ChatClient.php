@@ -55,6 +55,40 @@ class ChatClient
     }
 
     /**
+     * The model ids the configured key can access, or null if the catalogue
+     * couldn't be fetched — so callers can tell "the model is missing" from "we
+     * couldn't check". The key stays here, as with every other call.
+     *
+     * @return list<string>|null
+     */
+    public function availableModels(): ?array
+    {
+        if (! $this->configured()) {
+            return null;
+        }
+
+        try {
+            $response = Http::baseUrl($this->baseUrl)
+                ->withToken((string) $this->apiKey)
+                ->acceptJson()
+                ->timeout($this->timeout)
+                ->get('/models');
+        } catch (ConnectionException) {
+            return null;
+        }
+
+        if (! $response->successful()) {
+            return null;
+        }
+
+        return collect($response->json('data') ?? [])
+            ->pluck('id')
+            ->filter(fn ($id) => is_string($id) && $id !== '')
+            ->values()
+            ->all();
+    }
+
+    /**
      * Run one chat completion.
      *
      * @param  list<array{role: string, content: string}>  $messages

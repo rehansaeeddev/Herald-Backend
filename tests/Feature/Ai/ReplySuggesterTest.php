@@ -104,6 +104,19 @@ class ReplySuggesterTest extends TestCase
         $this->assertSame('', $result->reply);
     }
 
+    public function test_a_missing_model_404_degrades_to_a_handoff(): void
+    {
+        // A stale/unavailable model 404s at call time — the shopper must get a
+        // human, never silence.
+        Http::fake([self::CHAT => Http::response(['error' => ['message' => 'model does not exist', 'code' => 'model_not_found']], 404)]);
+
+        $result = app(ReplySuggester::class)->suggest($this->conversation());
+
+        $this->assertTrue($result->handoff);
+        $this->assertSame('provider_error', $result->reason);
+        $this->assertSame('', $result->reply);
+    }
+
     public function test_unusable_model_json_is_a_handoff(): void
     {
         $this->fakeChat('sorry, I cannot do that'); // not JSON
