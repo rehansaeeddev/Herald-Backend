@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Webhooks;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\HandleCatalogWebhook;
 use App\Jobs\IngestCommerceWebhook;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -25,6 +26,23 @@ class CommerceWebhookController extends Controller
     public function orders(Request $request): Response
     {
         IngestCommerceWebhook::dispatch('order', $this->shopDomain($request), $request->all());
+
+        return response()->noContent(200);
+    }
+
+    /** products/create + products/update + products/delete — keeps the catalog mirror fresh. */
+    public function products(Request $request): Response
+    {
+        $kind = str_contains((string) $request->header('X-Shopify-Topic'), 'delete') ? 'delete' : 'upsert';
+        HandleCatalogWebhook::dispatch($kind, $this->shopDomain($request), $request->all());
+
+        return response()->noContent(200);
+    }
+
+    /** inventory_levels/update — a variant's stock changed. */
+    public function inventory(Request $request): Response
+    {
+        HandleCatalogWebhook::dispatch('inventory', $this->shopDomain($request), $request->all());
 
         return response()->noContent(200);
     }

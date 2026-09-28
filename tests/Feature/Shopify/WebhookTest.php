@@ -37,6 +37,8 @@ class WebhookTest extends TestCase
             'shop/redact' => ['/webhooks/shop/redact'],
             'checkouts' => ['/webhooks/checkouts'],
             'orders' => ['/webhooks/orders'],
+            'products' => ['/webhooks/products'],
+            'inventory' => ['/webhooks/inventory'],
         ];
     }
 
