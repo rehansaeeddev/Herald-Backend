@@ -26,6 +26,10 @@ Route::post('app_subscriptions/update', [AppWebhookController::class, 'appSubscr
 Route::post('checkouts', [CommerceWebhookController::class, 'checkouts']); // checkouts/create + update
 Route::post('orders', [CommerceWebhookController::class, 'orders']);       // orders/create + paid + updated
 
+// Catalog mirror — keep local products/variants fresh (item 65).
+Route::post('products', [CommerceWebhookController::class, 'products']);   // products/create + update + delete
+Route::post('inventory', [CommerceWebhookController::class, 'inventory']); // inventory_levels/update
+
 // Mandatory compliance (GDPR) webhooks.
 Route::post('customers/data_request', [ComplianceWebhookController::class, 'customersDataRequest']);
 Route::post('customers/redact', [ComplianceWebhookController::class, 'customersRedact']);

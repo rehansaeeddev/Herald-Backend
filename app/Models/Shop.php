@@ -194,6 +194,16 @@ class Shop extends Model
         return $this->hasMany(Order::class);
     }
 
+    public function products(): HasMany
+    {
+        return $this->hasMany(Product::class);
+    }
+
+    public function productVariants(): HasMany
+    {
+        return $this->hasMany(ProductVariant::class);
+    }
+
     public function automations(): HasMany
     {
         return $this->hasMany(Automation::class);

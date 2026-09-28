@@ -3,6 +3,7 @@
 namespace App\Services\Shopify;
 
 use App\Jobs\SyncShopDetails;
+use App\Jobs\SyncShopifyCatalog;
 use App\Models\Shop;
 use App\Services\Shopify\Exceptions\InvalidSessionToken;
 use App\Services\Shopify\Exceptions\ShopifyAuthException;
@@ -64,6 +65,8 @@ final class ShopAuthenticator
             if ($isFreshInstall) {
                 // Pull the shop's profile (name, currency, timezone, country).
                 SyncShopDetails::dispatch($shop->id);
+                // Mirror the whole catalog once; webhooks keep it fresh afterwards.
+                SyncShopifyCatalog::dispatch($shop->id);
             }
 
             return $shop;

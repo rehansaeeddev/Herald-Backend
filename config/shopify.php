@@ -33,6 +33,13 @@ return [
     // requires merchants to re-consent — handled by the app/scopes_update webhook.
     'scopes' => env('SHOPIFY_SCOPES', 'read_customers,read_orders,read_products,read_inventory'),
 
+    // Local product-catalog mirror (item 65). Webhooks keep it live; the delta
+    // reconcile re-pulls anything changed in this many days to heal a dropped
+    // webhook (overlap is fine — the upsert is idempotent + stale-guarded).
+    'catalog' => [
+        'reconcile_lookback_days' => (int) env('CATALOG_RECONCILE_LOOKBACK_DAYS', 2),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Expiring offline tokens

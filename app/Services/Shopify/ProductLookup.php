@@ -2,128 +2,104 @@
 
 namespace App\Services\Shopify;
 
+use App\Models\Product;
 use App\Models\Shop;
-use App\Services\Shopify\Exceptions\ShopifyApiException;
-use App\Services\Shopify\Exceptions\ShopifyReauthRequired;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
+use App\Support\Money;
 
 /**
- * Live catalog search for the AI assistant (grounding for price/stock answers).
- * Given a shopper's free-text query it returns a few matching ACTIVE products
- * with per-variant price and exact inventory, so the assistant can answer from
- * real data instead of guessing.
+ * Finds catalog matches for a shopper's message so the AI can quote real price
+ * and stock (grounding for item 64). Reads the LOCAL mirror (item 65) — a ~8ms
+ * DB query with no Shopify rate limit and always as fresh as the last webhook —
+ * instead of hitting the Admin API on every reply.
  *
- * Fails soft: any Shopify problem (missing scope, reauth, transient error)
- * returns [] so the caller just omits the product block and the assistant hands
- * off — the price/stock question is never answered from a guess. Results are
- * cached briefly per (shop, query) to bound Shopify API calls under load.
+ * Matching is a simple token search: split the message into meaningful words and
+ * find ACTIVE products whose title/vendor/type contains any of them, ranked by
+ * how many words hit the title. Good enough to resolve "do you have the blue
+ * hoodie?" to the Blue Hoodie without a search engine.
  */
 class ProductLookup
 {
-    public function __construct(private readonly AdminApi $api) {}
+    /** Common English + Roman-Urdu filler that shouldn't drive a product match. */
+    private const STOPWORDS = [
+        'the', 'and', 'for', 'you', 'have', 'are', 'this', 'that', 'with', 'your', 'can', 'get',
+        'want', 'need', 'much', 'how', 'what', 'does', 'available', 'stock', 'price', 'cost', 'order',
+        'please', 'about', 'any', 'some', 'from', 'kya', 'hai', 'hain', 'mera', 'meri', 'mujhe',
+        'chahiye', 'kitna', 'kitne', 'kitni', 'aur', 'kesa', 'kaisa', 'wala', 'wali',
+    ];
 
     /**
      * @return list<array{title: string, currency: string, variants: list<array{title: string, price: string, in_stock: bool, quantity: ?int}>}>
      */
     public function search(Shop $shop, string $query): array
     {
-        // A short query (or none) matches too much to be useful — skip it.
-        $query = Str::limit(trim($query), 120, '');
-        if (mb_strlen($query) < 2) {
-            return [];
-        }
-
-        // Only call Shopify for a scope the merchant actually granted — this also
-        // lights the feature up exactly when re-consent lands, not before, and
-        // avoids a guaranteed 403 for shops still on the old scopes.
-        if (! Str::contains((string) $shop->scopes, 'read_products')) {
+        $tokens = $this->tokenize($query);
+        if ($tokens === []) {
             return [];
         }
 
         $max = (int) config('ai.products.max_products', 4);
         $variantsPer = (int) config('ai.products.max_variants', 5);
-        $ttl = (int) config('ai.products.cache_ttl', 300);
 
-        $cacheKey = 'ai_products:'.$shop->id.':'.md5(mb_strtolower($query)).":{$max}:{$variantsPer}";
+        $products = $shop->products()
+            ->where('status', 'ACTIVE')
+            ->where(function ($builder) use ($tokens) {
+                foreach ($tokens as $token) {
+                    $builder->orWhere('title', 'like', "%{$token}%")
+                        ->orWhere('vendor', 'like', "%{$token}%")
+                        ->orWhere('product_type', 'like', "%{$token}%");
+                }
+            })
+            ->with('variants')
+            ->limit($max * 3) // over-fetch, then rank by title relevance
+            ->get()
+            ->sortByDesc(fn (Product $product) => $this->score((string) $product->title, $tokens))
+            ->take($max)
+            ->values();
 
-        return Cache::remember($cacheKey, $ttl, function () use ($shop, $query, $max, $variantsPer): array {
-            try {
-                return $this->fetch($shop, $query, $max, $variantsPer);
-            } catch (ShopifyApiException|ShopifyReauthRequired) {
-                // No products scope yet, reauth needed, or a transient error →
-                // degrade to no catalog context. Log ids-only (never the query).
-                Log::info('AI product lookup unavailable.', ['shop_id' => $shop->id]);
-
-                return [];
-            }
-        });
+        return $products->map(fn (Product $product) => [
+            'title' => (string) $product->title,
+            'currency' => (string) ($product->variants->first()->currency ?? $shop->currency ?? ''),
+            'variants' => $product->variants
+                ->sortBy('position')
+                ->take($variantsPer)
+                ->map(fn ($variant) => [
+                    'title' => (string) $variant->title,
+                    'price' => $this->formatPrice((int) $variant->price_cents, $variant->currency ?? $shop->currency),
+                    'in_stock' => (bool) $variant->available,
+                    'quantity' => $variant->inventory_quantity,
+                ])->values()->all(),
+        ])->all();
     }
 
     /**
-     * @return list<array{title: string, currency: string, variants: list<array{title: string, price: string, in_stock: bool, quantity: ?int}>}>
+     * @return list<string>
      */
-    private function fetch(Shop $shop, string $query, int $max, int $variantsPer): array
+    private function tokenize(string $query): array
     {
-        // Escape the user's text for Shopify's search syntax before matching it.
-        $term = str_replace(['\\', '"'], ['\\\\', '\\"'], $query);
+        $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower(trim($query))) ?: [];
 
-        $gql = <<<'GQL'
-        query ($q: String!, $max: Int!, $variants: Int!) {
-          shop { currencyCode }
-          products(first: $max, query: $q, sortKey: RELEVANCE) {
-            edges { node {
-              title
-              status
-              variants(first: $variants) {
-                edges { node { title price inventoryQuantity inventoryPolicy } }
-              }
-            } }
-          }
-        }
-        GQL;
+        return collect($words)
+            ->filter(fn ($word) => mb_strlen($word) >= 3 && ! in_array($word, self::STOPWORDS, true))
+            ->unique()
+            ->take(6)
+            ->values()
+            ->all();
+    }
 
-        $data = $this->api->graphql($shop, $gql, [
-            'q' => $term,
-            'max' => $max,
-            'variants' => $variantsPer,
-        ]);
+    /**
+     * @param  list<string>  $tokens
+     */
+    private function score(string $title, array $tokens): int
+    {
+        $lower = mb_strtolower($title);
 
-        $currency = (string) data_get($data, 'shop.currencyCode', '');
-        $out = [];
+        return count(array_filter($tokens, fn ($token) => str_contains($lower, $token)));
+    }
 
-        foreach (data_get($data, 'products.edges', []) as $edge) {
-            $node = (array) ($edge['node'] ?? []);
-            // Never surface draft or archived products to a shopper.
-            if ((string) data_get($node, 'status') !== 'ACTIVE') {
-                continue;
-            }
+    private function formatPrice(int $cents, ?string $currency): string
+    {
+        $decimals = Money::decimals($currency);
 
-            $variants = [];
-            foreach (data_get($node, 'variants.edges', []) as $variantEdge) {
-                $variant = (array) ($variantEdge['node'] ?? []);
-                $quantity = data_get($variant, 'inventoryQuantity');
-                $quantity = is_numeric($quantity) ? (int) $quantity : null;
-                // DENY = stop at zero; CONTINUE = allow overselling (always buyable).
-                $policy = (string) data_get($variant, 'inventoryPolicy', '');
-                $inStock = ($quantity !== null && $quantity > 0) || $policy === 'CONTINUE';
-
-                $variants[] = [
-                    'title' => (string) data_get($variant, 'title', ''),
-                    'price' => (string) data_get($variant, 'price', ''),
-                    'in_stock' => $inStock,
-                    'quantity' => $quantity,
-                ];
-            }
-
-            $out[] = [
-                'title' => (string) data_get($node, 'title', ''),
-                'currency' => $currency,
-                'variants' => $variants,
-            ];
-        }
-
-        return $out;
+        return number_format($cents / (10 ** $decimals), $decimals, '.', '');
     }
 }

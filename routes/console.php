@@ -30,6 +30,12 @@ Schedule::command('whatsapp:prune-media')->daily();
 // so a stale model id surfaces on the dashboard, not as a 404 at reply time.
 Schedule::command('ai:check-model')->hourly();
 
+// Heal the product-catalog mirror (item 65). Webhooks keep it live; the daily
+// delta re-pulls recent changes a webhook may have dropped, and the weekly full
+// sweep also prunes products deleted in Shopify.
+Schedule::command('herald:reconcile-catalog')->daily()->withoutOverlapping(30)->onOneServer();
+Schedule::command('herald:reconcile-catalog --full')->weekly()->withoutOverlapping(60)->onOneServer();
+
 // Drain the automation/campaign send queue every minute (item 34). withoutOverlapping(10)
 // caps the run lock at 10 min so a crashed run can't block the queue for the default
 // 24h; onOneServer keeps a single scheduler firing it across replicas.
