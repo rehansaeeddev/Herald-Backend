@@ -2,103 +2,84 @@
 
 namespace Tests\Feature\Shopify;
 
+use App\Models\Product;
+use App\Models\Shop;
 use App\Services\Shopify\ProductLookup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
-use Tests\Concerns\InteractsWithShopify;
 use Tests\TestCase;
 
 class ProductLookupTest extends TestCase
 {
-    use InteractsWithShopify;
     use RefreshDatabase;
 
-    protected function setUp(): void
+    /**
+     * @param  list<array<string, mixed>>  $variants
+     */
+    private function seedProduct(Shop $shop, string $title, array $variants, string $status = 'ACTIVE'): Product
     {
-        parent::setUp();
-        $this->configureShopify();
-        // Cache is process-wide (array driver); isolate each test's lookups.
-        Cache::flush();
-        Http::preventStrayRequests();
-    }
-
-    /** @param array<string,mixed> $data */
-    private function fakeGraphql(array $data): void
-    {
-        Http::fake([$this->graphqlUrl() => Http::response(['data' => $data])]);
-    }
-
-    public function test_it_returns_active_products_with_price_and_stock(): void
-    {
-        $shop = $this->installedShop(['scopes' => 'read_customers,read_orders,read_products,read_inventory']);
-
-        $this->fakeGraphql([
-            'shop' => ['currencyCode' => 'PKR'],
-            'products' => ['edges' => [
-                ['node' => [
-                    'title' => 'Blue Hoodie', 'status' => 'ACTIVE',
-                    'variants' => ['edges' => [
-                        ['node' => ['title' => 'M', 'price' => '2999.00', 'inventoryQuantity' => 3, 'inventoryPolicy' => 'DENY']],
-                        ['node' => ['title' => 'L', 'price' => '2999.00', 'inventoryQuantity' => 0, 'inventoryPolicy' => 'DENY']],
-                    ]],
-                ]],
-                // A draft product must never be surfaced to a shopper.
-                ['node' => ['title' => 'Secret Draft', 'status' => 'DRAFT', 'variants' => ['edges' => []]]],
-            ]],
+        $product = $shop->products()->create([
+            'product_id' => (string) fake()->unique()->numberBetween(1, 999999),
+            'title' => $title,
+            'status' => $status,
         ]);
 
-        $products = app(ProductLookup::class)->search($shop, 'blue hoodie');
+        foreach ($variants as $i => $variant) {
+            $shop->productVariants()->create(array_merge([
+                'product_id' => $product->id,
+                'variant_id' => (string) fake()->unique()->numberBetween(1000, 9999999),
+                'currency' => $shop->currency,
+                'position' => $i + 1,
+            ], $variant));
+        }
 
-        $this->assertCount(1, $products);
-        $this->assertSame('Blue Hoodie', $products[0]['title']);
-        $this->assertSame('PKR', $products[0]['currency']);
-        $this->assertTrue($products[0]['variants'][0]['in_stock']);
-        $this->assertSame(3, $products[0]['variants'][0]['quantity']);
-        $this->assertFalse($products[0]['variants'][1]['in_stock']); // qty 0, DENY
+        return $product;
     }
 
-    public function test_an_oversellable_variant_is_in_stock_even_at_zero(): void
+    public function test_it_finds_a_product_by_token_and_returns_price_and_stock(): void
     {
-        $shop = $this->installedShop(['scopes' => 'read_products']);
-        $this->fakeGraphql([
-            'shop' => ['currencyCode' => 'USD'],
-            'products' => ['edges' => [['node' => [
-                'title' => 'Preorder Tee', 'status' => 'ACTIVE',
-                'variants' => ['edges' => [['node' => ['title' => 'Default Title', 'price' => '19.00', 'inventoryQuantity' => 0, 'inventoryPolicy' => 'CONTINUE']]]],
-            ]]]],
+        $shop = Shop::factory()->create(['currency' => 'PKR']);
+        $this->seedProduct($shop, 'Blue Hoodie', [
+            ['title' => 'M', 'price_cents' => 299900, 'inventory_quantity' => 3, 'available' => true],
+            ['title' => 'L', 'price_cents' => 299900, 'inventory_quantity' => 0, 'available' => false],
         ]);
+        $this->seedProduct($shop, 'Red Cap', [['title' => 'Default', 'price_cents' => 99900, 'inventory_quantity' => 5, 'available' => true]]);
 
-        $products = app(ProductLookup::class)->search($shop, 'preorder tee');
+        $results = app(ProductLookup::class)->search($shop, 'do you have the blue hoodie in stock?');
 
-        // CONTINUE (oversell allowed) overrides the zero quantity.
-        $this->assertTrue($products[0]['variants'][0]['in_stock']);
-        $this->assertSame(0, $products[0]['variants'][0]['quantity']);
+        $this->assertCount(1, $results);
+        $this->assertSame('Blue Hoodie', $results[0]['title']);
+        $this->assertSame('PKR', $results[0]['currency']);
+        $this->assertSame('2999.00', $results[0]['variants'][0]['price']);
+        $this->assertTrue($results[0]['variants'][0]['in_stock']);
+        $this->assertSame(3, $results[0]['variants'][0]['quantity']);
+        $this->assertFalse($results[0]['variants'][1]['in_stock']);
     }
 
-    public function test_it_never_calls_shopify_without_the_products_scope(): void
+    public function test_it_excludes_draft_products(): void
     {
-        $shop = $this->installedShop(['scopes' => 'read_customers,read_orders']);
-        Http::fake();
+        $shop = Shop::factory()->create(['currency' => 'USD']);
+        $this->seedProduct($shop, 'Secret Hoodie', [['price_cents' => 1000, 'available' => true]], 'DRAFT');
 
-        $this->assertSame([], app(ProductLookup::class)->search($shop, 'blue hoodie'));
-        Http::assertNothingSent();
+        $this->assertSame([], app(ProductLookup::class)->search($shop, 'hoodie'));
     }
 
-    public function test_it_fails_soft_on_a_shopify_error(): void
+    public function test_a_query_of_only_stopwords_or_short_words_matches_nothing(): void
     {
-        $shop = $this->installedShop(['scopes' => 'read_products']);
-        Http::fake([$this->graphqlUrl() => Http::response('boom', 500)]);
+        $shop = Shop::factory()->create(['currency' => 'USD']);
+        $this->seedProduct($shop, 'Blue Hoodie', [['price_cents' => 1000, 'available' => true]]);
 
-        $this->assertSame([], app(ProductLookup::class)->search($shop, 'blue hoodie'));
+        $this->assertSame([], app(ProductLookup::class)->search($shop, 'do you have it in stock?'));
     }
 
-    public function test_a_too_short_query_is_skipped(): void
+    public function test_it_ranks_the_strongest_title_match_first(): void
     {
-        $shop = $this->installedShop(['scopes' => 'read_products']);
-        Http::fake();
+        $shop = Shop::factory()->create(['currency' => 'USD']);
+        $this->seedProduct($shop, 'Blue Running Shoes', [['price_cents' => 5000, 'available' => true]]);
+        $this->seedProduct($shop, 'Blue Hoodie', [['price_cents' => 3000, 'available' => true]]);
 
-        $this->assertSame([], app(ProductLookup::class)->search($shop, 'a'));
-        Http::assertNothingSent();
+        // Both match "blue"; only Blue Hoodie matches both tokens, so it ranks first.
+        $results = app(ProductLookup::class)->search($shop, 'blue hoodie');
+
+        $this->assertSame('Blue Hoodie', $results[0]['title']);
     }
 }
