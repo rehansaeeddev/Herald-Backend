@@ -81,9 +81,12 @@ class SyncShopifyCatalog implements ShouldQueue
         }
 
         $currency = $shop->currency;
-        $search = $this->updatedSince !== null ? "updated_at:>'{$this->updatedSince}'" : null;
+        $isFull = $this->updatedSince === null;
+        $search = $isFull ? null : "updated_at:>'{$this->updatedSince}'";
         $cursor = null;
         $synced = 0;
+        $seen = [];
+        $complete = false;
 
         for ($page = 0; $page < self::MAX_PAGES; $page++) {
             try {
@@ -93,11 +96,15 @@ class SyncShopifyCatalog implements ShouldQueue
             }
 
             foreach (data_get($data, 'products.edges', []) as $edge) {
-                $sync->upsertProduct($shop, (array) ($edge['node'] ?? []), $currency);
+                $product = $sync->upsertProduct($shop, (array) ($edge['node'] ?? []), $currency);
+                if ($isFull && $product !== null) {
+                    $seen[] = $product->product_id;
+                }
                 $synced++;
             }
 
             if (! data_get($data, 'products.pageInfo.hasNextPage')) {
+                $complete = true;
                 break;
             }
             $cursor = data_get($data, 'products.pageInfo.endCursor');
@@ -107,6 +114,13 @@ class SyncShopifyCatalog implements ShouldQueue
             }
         }
 
-        Log::info('Catalog sync complete.', ['shop_id' => $shop->id, 'products' => $synced, 'delta' => $this->updatedSince !== null]);
+        // On a COMPLETE full sweep, prune products deleted in Shopify (heals a
+        // dropped products/delete webhook). Guarded on a non-empty result so a
+        // transient empty response can never wipe the mirror.
+        if ($isFull && $complete && $seen !== []) {
+            $shop->products()->whereNotIn('product_id', $seen)->delete(); // variants cascade
+        }
+
+        Log::info('Catalog sync complete.', ['shop_id' => $shop->id, 'products' => $synced, 'delta' => ! $isFull]);
     }
 }

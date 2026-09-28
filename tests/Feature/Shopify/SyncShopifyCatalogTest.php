@@ -85,4 +85,35 @@ class SyncShopifyCatalogTest extends TestCase
         Http::assertSent(fn ($request) => str_contains((string) ($request['variables']['query'] ?? ''), "updated_at:>'2026-09-27T00:00:00Z'"));
         $this->assertDatabaseHas('products', ['product_id' => '7']);
     }
+
+    public function test_a_full_sweep_prunes_products_deleted_in_shopify(): void
+    {
+        $shop = $this->installedShop(['scopes' => 'read_products', 'currency' => 'USD']);
+        // Exists locally, but Shopify no longer returns it → should be pruned.
+        $shop->products()->create(['product_id' => '999', 'title' => 'Ghost']);
+
+        Http::fake([$this->graphqlUrl() => Http::response($this->page([
+            'pageInfo' => ['hasNextPage' => false, 'endCursor' => null], 'edges' => [$this->productNode('1')],
+        ]))]);
+
+        (new SyncShopifyCatalog($shop->id))->handle(app(AdminApi::class), app(CatalogSync::class));
+
+        $this->assertDatabaseHas('products', ['product_id' => '1']);
+        $this->assertDatabaseMissing('products', ['product_id' => '999']);
+    }
+
+    public function test_a_delta_sweep_never_prunes(): void
+    {
+        $shop = $this->installedShop(['scopes' => 'read_products', 'currency' => 'USD']);
+        $shop->products()->create(['product_id' => '999', 'title' => 'Keep']);
+
+        Http::fake([$this->graphqlUrl() => Http::response($this->page([
+            'pageInfo' => ['hasNextPage' => false, 'endCursor' => null], 'edges' => [$this->productNode('1')],
+        ]))]);
+
+        (new SyncShopifyCatalog($shop->id, '2026-09-27T00:00:00Z'))->handle(app(AdminApi::class), app(CatalogSync::class));
+
+        // A delta pull only saw part of the catalog, so it must not delete anything.
+        $this->assertDatabaseHas('products', ['product_id' => '999']);
+    }
 }
