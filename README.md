@@ -1,215 +1,125 @@
-# Herald backend (Laravel)
+# Herald (backend)
 
-The **backend** for **Herald**, a Shopify embedded app for WhatsApp
-(inbox, carts & orders, automations, campaigns).
+Herald is a Shopify app that lets a store talk to its customers on WhatsApp. Merchants can answer chats, recover abandoned carts, confirm cash-on-delivery orders and send campaigns without leaving the Shopify admin. This repo is the Laravel backend, and the React interface is in [herald](https://github.com/rehansaeeddev/herald).
 
-## Look at it
+## Status: paused
 
-Two ways to see the frontend. All commands run from the **`Herald fullstack`**
-folder that holds both repos.
+Development is paused. Herald was **not launched on the Shopify App Store**.
 
-### Quick — local harness (no admin, no tunnel)
+**Finished**
 
-Renders a page with **mock data** so you see layout and components without the
-Shopify admin. It stubs App Bridge and mocks the `/api/herald/*` API, so it does
-**not** show the admin sidebar nav, real shop data, or the session-token'd API —
-use the admin route for those.
+- Shopify sign-in, encrypted access tokens, and app and privacy (GDPR) webhooks
+- WhatsApp messaging: inbox, media, templates, delivery statuses and STOP/START opt-outs
+- Contacts, segments, campaigns, automations, cart recovery and cash-on-delivery confirmation
+- A send queue that checks consent, cart status and quiet hours before each message
+- AI reply suggestions, automatic replies while the team is away, and handover to a person
+- A local copy of the product catalog, kept up to date from Shopify
+- Automated tests and code style checks in CI
 
-```bash
-cd Herald && npm run build && cd "../herald backend laravel" && php artisan serve --port=8000
-```
+**Not finished**
 
-Then open, changing the hash to pick the page:
+- **WhatsApp signup:** there is a known unfinished fix. The frontend's signup button uses Meta's Graph API v23.0, while this backend uses v26.0. The two still need to be aligned.
+- **Billing:** the Shopify billing flow is built, but no plans or prices are set, and plan limits are not enforced. The subscription webhook still has to be registered in the app config.
+- **Launch work:** Shopify approval for protected customer data, production hosting, final deployment and App Store submission.
+- **Not built:** a dedicated AI chatbot page, creating template headers, linking revenue to campaigns, and exporting all contacts.
 
-```
-http://localhost:8000/frontend/__harness.html#/            (Dashboard)
-http://localhost:8000/frontend/__harness.html#/inbox
-http://localhost:8000/frontend/__harness.html#/connection
-http://localhost:8000/frontend/__harness.html#/templates
-http://localhost:8000/frontend/__harness.html#/segments
-http://localhost:8000/frontend/__harness.html#/activity
-```
+See [TASKS.md](TASKS.md) for the full roadmap and the [pre-launch checklist](docs/deploy/pre-launch-checklist.md) for what a launch would need.
 
-### Real — Shopify admin (the actual embedded app)
+## Features
 
-The full thing: App Bridge, the sidebar nav, real shop data, session tokens.
+- **Inbox API:** conversations, replies, media and read status, with WhatsApp's 24-hour reply rule enforced.
+- **WhatsApp connection:** Meta Embedded Signup, token refresh and connection health checks.
+- **Templates:** sync with Meta, create, edit, submit for review and test.
+- **Contacts:** search, CSV import, consent tracking, and customer data export and deletion.
+- **Carts and orders:** Shopify webhooks, import of recent orders and carts, recovery messages and cash-on-delivery replies.
+- **Campaigns and automations:** scheduled sending with duplicate protection, expiry and quiet hours.
+- **AI assistant:** answers based on store FAQs, orders, and live prices and stock. It hands the chat to a person when it is not confident.
+- **Dashboard and analytics:** figures calculated from stored messages, carts and orders.
 
-```bash
-cd Herald && npm run build && cd "../herald backend laravel" && php artisan serve --port=8000
-```
+## Tech stack
 
-In a second terminal, start the tunnel (its domain is already `APP_URL` in this
-repo's `.env` and `application_url` in `shopify.app.toml`, so no reconfig):
+- PHP 8.3+ and Laravel 13
+- SQLite for development and tests. MySQL is planned for production.
+- Laravel queues and scheduler
+- Shopify Admin GraphQL API and webhooks
+- Meta WhatsApp Cloud API
+- Any OpenAI-compatible AI service, with Groq as the default
+- PHPUnit and Laravel Pint
 
-```bash
-ngrok http 8000 --url=https://liquid-salad-idealness.ngrok-free.dev
-```
+## How the two repos work together
 
-Then open the app in the admin (store `oveelab`):
+| Repo | Job |
+|---|---|
+| **Herald-Backend** (this one) | The API, database, webhooks, message sending and AI |
+| **[herald](https://github.com/rehansaeeddev/herald)** | The user interface |
 
-```
-https://admin.shopify.com/store/oveelab/apps/5fe819b2ab5d72c8133e106bfb079c57
-```
+1. The frontend build is copied into this repo's `public/frontend` folder.
+2. Laravel serves it inside the Shopify admin at `/app`.
+3. The frontend calls `/api/herald/*` and `/api/ai/*` with a Shopify session token, which this backend checks on every request.
+4. Shopify and Meta send events to `/webhooks/*`. Each one is checked with a signature before it is processed.
 
-### Watch mode (iterate on the UI)
+## How to run it
 
-Rebuilds into `public/frontend` on every change — refresh the admin tab (or the
-harness) to see it. Leave Laravel running from above.
+You need PHP 8.3 or newer and Composer. To build the interface you also need Node 22.22.2 or newer.
 
-```bash
-cd Herald && npm run dev:serve
-```
-
-## One repo per side (locked)
-
-- **`herald backend laravel`** (this repo) = **backend only** — the Laravel API
-  and the embedded shell. No frontend source lives here.
-- **`Herald`** (separate repo) = **frontend only** — the React SPA source.
-
-The frontend's Vite build is copied into this repo's `public/frontend/` (build
-output, gitignored — never source). The embedded shell reads that build's own
-manifest (`public/frontend/manifest.json`) and injects its entry chunk; if it's
-missing the shell returns **503**. Same origin is required so App Bridge keeps
-injecting the session token — Laravel serves the built files, never a separate
-domain/CDN.
-
-**Serving note:** assets live under `/frontend/*` (a plain static path), kept
-deliberately separate from the `/app` route. `/app` and `/app/*` are pure Laravel
-routes — the shell, its redirect, CSP, and the deep-link catch-all. Assets must
-**not** share the `/app` prefix: a `public/app/` directory would be matched as a
-static file first (both `php artisan serve` and nginx `try_files $uri`) and
-shadow the `/app` route, so bare `/app` would 404/403 instead of serving the
-shell. That is why the build is served from `/frontend`, never `/app`.
-
-## Status
-
-| Phase | Scope | Status |
-|---|---|---|
-| 1 | Shopify auth (session token, token exchange, expiring tokens), app + GDPR webhooks, embedded shell | ✅ done |
-| 2 | Tables + services: contacts, conversations, messages, templates, WhatsApp Cloud API | ✅ done |
-| 3 | Orders/checkouts webhooks, Meta webhook, queue jobs + scheduler | ✅ done |
-| 4 | React frontend on top of `/api/herald/*` (Polaris web components) | 🟡 item 36 done |
-| 5 | AI service (`/api/ai/*`) | |
-| 6 | Cutover: point `shopify.app.toml` here, delete the Node server code | |
-
-## Setup
-
-Requirements: PHP 8.3+, Composer.
+Clone both repos into one folder. The folder names matter, because the frontend build is copied to `../herald backend laravel`:
 
 ```bash
+git clone https://github.com/rehansaeeddev/Herald-Backend.git "herald backend laravel"
+git clone https://github.com/rehansaeeddev/herald.git Herald
+```
+
+Set up the backend:
+
+```bash
+cd "herald backend laravel"
 composer install
-cp .env.example .env        # skip if .env already exists
-php artisan key:generate    # skip if APP_KEY is already set
+cp .env.example .env
+php artisan key:generate
 php artisan migrate
 php artisan test
-php artisan serve           # http://127.0.0.1:8000
 ```
 
-Fill these in `.env` (same values the Node app uses for its Shopify app):
+Build the interface and start the server:
 
-```
-SHOPIFY_API_KEY=            # Client ID
-SHOPIFY_API_SECRET=         # Client secret
-SHOPIFY_API_VERSION=2026-07 # latest stable Admin API version
-SHOPIFY_SCOPES=read_customers,read_orders
-SHOPIFY_EXPIRING_OFFLINE_TOKENS=true
+```bash
+cd ../Herald && npm install && npm run build
+cd "../herald backend laravel" && php artisan serve --port=8000
 ```
 
-`APP_KEY` also encrypts the Shopify tokens in the database. Don't change it
-once shops are installed.
+Open `http://localhost:8000/frontend/__harness.html#/inbox` to see the interface with sample data. This needs no Shopify account.
 
-## How auth works
+### Running it with Shopify and WhatsApp
 
-There are no cookies: the app runs inside Shopify admin's iframe.
+Add your own values to `.env`. Never commit this file.
 
-1. Shopify loads `/` (or `/app/...`) → `EmbeddedAppController` returns the shell
-   with App Bridge. `ShopifyFrameHeaders` allows only that shop's admin to
-   frame it.
-2. The page calls `/api/herald/*`. App Bridge adds
-   `Authorization: Bearer <session token>` automatically.
-3. `VerifyShopifySessionToken` → `ShopAuthenticator` checks the JWT (HS256,
-   `aud`, `iss`/`dest`, exp/nbf). A new or reinstalled shop gets an offline
-   token via **token exchange** (managed installation, no install route).
-4. The current shop is in `$request->attributes->get('shop')`.
-5. `AdminApi::graphql($shop, ...)` calls the Admin API. `AccessTokens` refreshes the
-   1-hour access token with the refresh token when needed, and saves the
-   rotated refresh token.
-6. On any auth failure the API answers `401` with
-   `X-Shopify-Retry-Invalid-Session-Request: 1`; App Bridge retries with a
-   fresh session token.
+| Variable | Purpose |
+|---|---|
+| `APP_URL` | Your public HTTPS address |
+| `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` | Shopify app client ID and secret |
+| `SHOPIFY_API_VERSION` | `2026-07`. It must match the frontend's `shopify.app.toml`. |
+| `SHOPIFY_SCOPES` | `read_customers,read_orders,read_products,read_inventory` |
+| `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET`, `META_CONFIG_ID` | Meta app and Embedded Signup settings |
+| `WHATSAPP_VERIFY_TOKEN` | Checks Meta's webhook setup request |
+| `AI_API_KEY` | Optional. AI features stay off without it. |
 
-Webhooks (`/webhooks/*`) are checked by `VerifyShopifyWebhook`, which runs an
-HMAC-SHA256 over the raw body with the client secret. The URIs match Herald's
-`shopify.app.toml`.
+`APP_KEY` encrypts the saved Shopify and WhatsApp tokens, so do not change it after a store is connected.
 
-## Layout
+Webhooks and scheduled messages also need these two processes, each in its own terminal:
 
-```
-app/
-  Http/Controllers/EmbeddedAppController.php   embedded shell
-  Http/Controllers/Herald/                     /api/herald/* controllers
-  Http/Controllers/Webhooks/                   Shopify webhooks
-  Http/Middleware/                             session token, webhook HMAC, CSP
-  Models/Shop.php                              installed stores + encrypted tokens
-  Services/Shopify/                            JWT check, token exchange/refresh, Admin API
-routes/
-  api.php        /api/herald/*  (shopify.session)
-  webhooks.php   /webhooks/*    (shopify.webhook)
-  embedded.php   /, /app/*      (shopify.frame, no session)
-tests/Feature/Shopify/                         auth, Admin API, webhooks, shell
+```bash
+php artisan queue:work
 ```
 
-## Frontend
+```bash
+php artisan schedule:work
+```
 
-The React SPA lives in the separate **`Herald`** repo (see its README). Here, the
-backend only:
+The [local development guide](docs/local-development.md) covers the tunnel and Shopify admin setup.
 
-- **Redirects** `/` → `/app` (keeping the whole query string — App Bridge needs
-  `host`, `shop`, `id_token`, `hmac`), and serves the embedded shell for every
-  `/app/*` path (deep links + hard refresh).
-- **Reads the frontend build's manifest** (`public/frontend/manifest.json`) in
-  `EmbeddedAppController` and injects its entry chunk (`file` + every `css`).
-  Missing build → **503** with a dev-vs-prod message (a merchant is never told to
-  run npm), logged. Shell HTML is sent `no-store`; the hashed assets cache forever.
-- Stamps **both** the frontend SHA (from `public/frontend/build-info.json`) and
-  this backend's SHA into the shell as meta tags.
+## More documentation
 
-To try it end to end you first build the frontend in the `Herald` repo and copy
-its `dist` here (`HERALD_BACKEND_PUBLIC` points at this repo's `public/frontend`).
-
-## Trying it inside Shopify admin
-
-Use a development store and the same Partner app as the Node version:
-
-1. In the **`Herald`** repo build the frontend and copy it here (`npm run build`
-   there puts it in this repo's `public/frontend`). Then `php artisan serve --port=8000`
-   and open a tunnel to it (for example `ngrok http 8000`).
-2. Set `APP_URL` in `.env` to the tunnel URL.
-3. In Herald's `shopify.app.toml`, point `application_url` and the
-   `[auth] redirect_urls` at the tunnel. The webhook URIs are relative, so
-   they follow automatically. Then run `shopify app deploy`.
-4. Open the app in the store admin. The Herald UI loads with the sidebar nav
-   (Dashboard, Connection, Inbox, …); each page is a placeholder until item 38.
-
-Switch the toml back when you want to run the Node version again.
-
-## Performance notes
-
-**List search is a `%term%` LIKE scan.** Inbox / Contacts / Templates search
-matches with a leading-wildcard `LIKE`, which **cannot use an index**, so it gets
-slower as a shop's rows grow. It's bounded for now by two rules (`App\Support\SearchTerm`):
-a minimum of 3 characters (a shorter query returns the normal unfiltered first
-page, never a full scan) and cursor pagination with a hard per-page cap (a search
-can never return "everything"). That's fine at current scale. If a merchant with
-~100k contacts reports slow search, that's the signal to add a proper full-text
-index (e.g. MySQL `FULLTEXT`) rather than widening the `LIKE`.
-
-## Continuous integration
-
-`.github/workflows/ci.yml` runs on every push and pull request:
-
-- **`vendor/bin/pint --test`** — code style (fails on any unformatted file).
-- **`php artisan test`** — the full PHPUnit suite on an in-memory SQLite DB.
-
-It uses no secrets and makes no calls to Meta or Shopify — the suite fakes all
-outbound HTTP. Keep it green before merging.
+- [Local development](docs/local-development.md): preview, tunnel and Shopify admin setup
+- [Architecture](docs/architecture.md): sign-in flow, folder layout, how the frontend is served, and search performance
+- [Production runbook](docs/deploy/runbook.md)
+- Design notes: [AI assistant](docs/designs/ai-assistant.md), [analytics](docs/designs/analytics.md), [billing](docs/designs/billing.md), [settings](docs/designs/settings.md)
