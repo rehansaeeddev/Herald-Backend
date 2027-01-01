@@ -64,13 +64,13 @@ class DashboardOverviewTest extends TestCase
     {
         $shop = $this->installedShop();
         WhatsappConnection::factory()->create([
-            'shop_id' => $shop->id, 'status' => 'connected', 'phone_number' => '+92 317 6683449',
+            'shop_id' => $shop->id, 'status' => 'connected', 'phone_number' => '+92 300 1234567',
         ]);
 
         $this->overview()
             ->assertOk()
             ->assertJsonPath('connection.state', 'connected')
-            ->assertJsonPath('connection.phone', '+92 317 6683449');
+            ->assertJsonPath('connection.phone', '+92 300 1234567');
     }
 
     public function test_a_provisioned_but_unhealthy_connection_reads_disconnected(): void

@@ -234,7 +234,7 @@ returns only `{metaAppId, metaConfigId, connected, phone}` (`:39-43`).
 | "Enable automations" button | DEAD | `:93-100` toast only | make real: `POST /automations` + `/activate`, or drop |
 | Automation choice-list | DEAD | `:234` local state, sent nowhere | make real or drop |
 | Step 3 "Send a test" ✓ | DUMMY (ephemeral) | send is real (`:108-111`) but `testSent` (`:60`) not persisted → resets on reload | make real: derive from `activity_events` `meta->type='connection_test_send'` (already written by `/whatsapp/test-message`) |
-| Sample preview bubble | DUMMY | hardcoded `"…Oveelab. Order #1042 for PKR 3,890…"` (`:283`), labelled sample | keep (labelled) or drop |
+| Sample preview bubble | DUMMY | hardcoded `"…Demo Store. Order #1042 for PKR 3,890…"` (`:283`), labelled sample | keep (labelled) or drop |
 | Progress bar / "{doneCount} of 3" | DUMMY (mixed) | `TASK_COUNT=3` (`:47`) over `[real, always-false, ephemeral]` | make real via the three real signals |
 | "Skip for now" | DEAD | `:136-139` toast+nav, nothing recorded → re-nags every visit | make real (persisted skip flag) or drop |
 
@@ -257,7 +257,7 @@ active count; and the existence of an `activity_events` row `meta->type='connect
   third "Send yourself a test" step; the header "Setup wizard" button hides once all done.
   *(Kept a low-key path back after a skip: the header button stays until all-done, so a skipped
   merchant isn't stranded — only the nag is silenced.)*
-- **Dropped:** the hardcoded sample preview bubble (`…Oveelab. Order #1042 for PKR 3,890…`) —
+- **Dropped:** the hardcoded sample preview bubble (`…Demo Store. Order #1042 for PKR 3,890…`) —
   a labelled sample, but a fake-specific one the honest guide doesn't need.
 
 ---

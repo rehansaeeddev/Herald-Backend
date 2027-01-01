@@ -25,7 +25,7 @@ return new class extends Migration
 
             $table->string('phone_number_id')->nullable();
             $table->string('waba_id')->nullable();
-            $table->string('phone_number')->nullable(); // display, e.g. "+92 317 6683449"
+            $table->string('phone_number')->nullable(); // display, e.g. "+92 300 1234567"
             $table->string('display_name')->nullable();
             $table->string('business_category')->nullable();
             $table->string('timezone')->nullable();

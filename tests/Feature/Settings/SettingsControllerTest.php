@@ -42,7 +42,7 @@ class SettingsControllerTest extends TestCase
 
         return WhatsappConnection::factory()->create(array_merge([
             'shop_id' => $shop->id, 'status' => 'connected', 'phone_number_id' => 'PN',
-            'access_token' => 'TOK', 'phone_number' => '+92 300 1112222', 'display_name' => 'Oveelab',
+            'access_token' => 'TOK', 'phone_number' => '+92 300 1112222', 'display_name' => 'Demo Store',
         ], $overrides));
     }
 
@@ -65,17 +65,17 @@ class SettingsControllerTest extends TestCase
 
     public function test_show_groups_every_category_when_connected(): void
     {
-        $shop = $this->installedShop(['name' => 'Oveelab', 'currency' => 'PKR', 'timezone' => 'Asia/Karachi']);
+        $shop = $this->installedShop(['name' => 'Demo Store', 'currency' => 'PKR', 'timezone' => 'Asia/Karachi']);
         $this->connect($shop, ['allow_marketing' => false, 'require_opt_in' => false, 'quiet_hours' => '22:00-08:00', 'send_expiry_hours' => 6]);
 
         $this->settings()
             ->assertOk()
             ->assertJsonPath('connected', true)
-            ->assertJsonPath('general.store_name', 'Oveelab')
+            ->assertJsonPath('general.store_name', 'Demo Store')
             ->assertJsonPath('general.currency', 'PKR')
             ->assertJsonPath('general.timezone', 'Asia/Karachi')
             ->assertJsonPath('whatsapp.status', 'connected')
-            ->assertJsonPath('whatsapp.display_name', 'Oveelab')
+            ->assertJsonPath('whatsapp.display_name', 'Demo Store')
             ->assertJsonPath('sending.allow_utility', true)
             ->assertJsonPath('sending.allow_marketing', false)
             ->assertJsonPath('sending.quiet_hours', '22:00-08:00')
